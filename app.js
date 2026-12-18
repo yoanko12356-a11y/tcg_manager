@@ -490,7 +490,7 @@ const slideConditions =
   );
 
   // 選択中の文明ボタンを取得
-  const selectedCivs = Array.from(document.querySelectorAll('.civ-btn.active')).map(b => b.dataset.civ);
+  const selectedCivs = Array.from(document.querySelectorAll('#search-view .civ-btn.active')).map(b => b.dataset.civ);
 
  const filtered = allCards.filter(card => matchesCardSearchFilters(card, {
     normalizedKeywords, subQueryKeywords, slideConditions, selectedCivs,
@@ -625,12 +625,13 @@ document.addEventListener("DOMContentLoaded", () => {
   civButtons.forEach(btn => {
     btn.addEventListener('click', () => {
       btn.classList.toggle('active'); // 複数選択のためにトグルするよ！
-      
-      // ★いまコレクション画面が開いているかどうかをチェックするんだ！
-      const collectionView = document.getElementById('collection-view');
 
-      if (document.body.classList.contains('collection-mode')) {
+      // 文明ボタンは画面ごとに独立。押したボタンがある画面だけを再描画する
+      const viewId = btn.closest('main')?.id;
+      if (viewId === 'collection-view') {
         renderCollectionCards();
+      } else if (viewId === 'favorite-view') {
+        renderFavoriteCards();
       } else {
         switchView('search');
         const searchInput = document.getElementById("search-input");
@@ -1143,7 +1144,8 @@ function openCardModal(cardData) {
   }
 
   const canvasEl = document.getElementById('priceChart');
-  if (canvasEl) {
+  // Chart.js が読み込めなかった場合はグラフだけ省略し、詳細画面は開けるようにする
+  if (canvasEl && typeof Chart !== 'undefined') {
     if (window.myCardChart instanceof Chart) {
       window.myCardChart.destroy();
     }
@@ -1214,6 +1216,7 @@ function openCardModal(cardData) {
 
           btn.classList.add('active');
 
+          if (!window.myCardChart) return;
           const filtered = getChartData(buttons[btnId]);
           window.myCardChart.data.labels = filtered.labels;
           window.myCardChart.data.datasets[0].data = filtered.dataPrices;
@@ -1304,6 +1307,14 @@ if (modalCloseBtn) {
     modal.classList.remove('active');
   });
 }
+
+// Escキーで閉じる（拡大画像が開いていればそちらを先に閉じる）
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const zoom = document.getElementById('image-zoom-modal');
+  if (zoom && zoom.classList.contains('active')) { zoom.classList.remove('active'); return; }
+  if (modal && modal.classList.contains('active')) modal.classList.remove('active');
+});
 
 if (modal) {
   modal.addEventListener('click', (e) => {
@@ -1574,7 +1585,7 @@ function bindSubSearchRowEvents(row) {
       }
 
       // 文明ボタンのアクティブも全部外す
-      document.querySelectorAll('.civ-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('#search-view .civ-btn').forEach(b => b.classList.remove('active'));
 
       switchView('search');
       renderSearchResults("", true); // 空文字を渡して全カードを再表示！
@@ -1611,13 +1622,8 @@ function renderFavoriteCards() {
   const selectedCivs = Array.from(document.querySelectorAll('#favorite-view .civ-btn.active')).map(b => b.dataset.civ);
   if (selectedCivs.length > 0) {
     displayCards = displayCards.filter(card => {
-      const rawCivs = card.civilizations || [];
-      let civs = [];
-      rawCivs.forEach(c => {
-        if (typeof c === 'string') civs.push(...c.split('/'));
-        else civs.push(c);
-      });
-      civs = [...new Set(civs)];
+      // civilizations は面ごとの入れ子配列なので、読込時に平らにした _civList を使う
+      const civs = card._civList || [];
 
       const isMulti = civs.length > 1;
       const isMono = !isMulti && civs.length === 1;
@@ -2015,16 +2021,11 @@ function renderCollectionCards() {
   }
 
   // 3. 検索画面と共通の文明フィルターが選ばれていれば連動させる
-  const selectedCivs = Array.from(document.querySelectorAll('.civ-btn.active')).map(b => b.dataset.civ);
+  const selectedCivs = Array.from(document.querySelectorAll('#collection-view .civ-btn.active')).map(b => b.dataset.civ);
   if (selectedCivs.length > 0) {
     displayCards = displayCards.filter(card => {
-      const rawCivs = card.civilizations || [];
-      let civs = [];
-      rawCivs.forEach(c => {
-        if (typeof c === 'string') civs.push(...c.split('/'));
-        else civs.push(c);
-      });
-      civs = [...new Set(civs)];
+      // civilizations は面ごとの入れ子配列なので、読込時に平らにした _civList を使う
+      const civs = card._civList || [];
 
       const isMulti = civs.length > 1;
       const isMono = !isMulti && civs.length === 1;
@@ -2991,6 +2992,25 @@ if (favoriteViewEl) {
       if (colSortSelect) colSortSelect.value = "release-new";
 
       if (typeof renderCollectionCards === 'function') renderCollectionCards();
+    });
+  }
+
+  // ほしいもの画面の検索・並べ替え・リセット（コレクション画面と同じ動き）
+  const favSearchInput = document.getElementById("favorite-search-input");
+  if (favSearchInput) {
+    favSearchInput.addEventListener("input", () => renderFavoriteCards());
+  }
+  const favSortSelect = document.getElementById("favorite-sort-select");
+  if (favSortSelect) {
+    favSortSelect.addEventListener("change", () => renderFavoriteCards());
+  }
+  const favResetBtn = document.getElementById("favorite-reset-btn");
+  if (favResetBtn) {
+    favResetBtn.addEventListener("click", () => {
+      if (favSearchInput) favSearchInput.value = "";
+      document.querySelectorAll('#favorite-view .civ-btn').forEach(b => b.classList.remove('active'));
+      if (favSortSelect) favSortSelect.value = favSortSelect.options[0]?.value || "release-new";
+      renderFavoriteCards();
     });
   }
 });
