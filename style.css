@@ -1752,3 +1752,9 @@ body.prices-off .card-price-info { display: none; }
 #dynamic-sub-search-container .sub-search-row:first-child,
 #drawer-dynamic-sub-search-container .sub-search-row:first-child { margin-top: 0; }
 #dynamic-sub-search-container .slide-sub-type { flex: 0 0 auto; width: 84px; padding: 6px 4px; }
+
+/* 詳細オプション（歯車）ボタン：アイコンの大きさが未定義で幅0になり見えなかった */
+.width-24 { width: 24px; }
+.height-24 { height: 24px; }
+#filter-toggle-btn, #drawer-filter-toggle-btn { flex-shrink: 0; min-width: 36px; min-height: 36px; border-radius: 8px; }
+#filter-toggle-btn:hover, #drawer-filter-toggle-btn:hover { background: #f1f5f9; }
