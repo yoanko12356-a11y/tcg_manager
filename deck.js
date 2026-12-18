@@ -1,4 +1,5 @@
-/* Local-only deck builder; legacy collection/favorite storage is never written here. */
+/* Local-only deck builder. Collection/favorite storage is written only through the explicit
+   ほしいもの/コレクション steppers in the card dialog, using app.js's own save functions. */
 (function () {
   'use strict';
   const C = window.TCGDeckCore;
@@ -93,7 +94,8 @@
       name.addEventListener('change', () => renameDeck(deck, name));
       const state = C.status(deck);
       const meta = [el('p', 'deck-list-meta', `${state.count}/40枚　${state.label}`)];
-      if (deck.coverCardKey) meta.push(el('p', 'deck-cover-label', '★ ' + C.title(card)));
+      const heroNames = C.heroes(deck).map(k => C.title(deck.cardSnapshots[k] || {})).filter(Boolean);
+      if (heroNames.length) { const label = el('p', 'deck-cover-label', '★ ' + heroNames.join('・')); label.title = '主役：' + heroNames.join('、'); meta.push(label); }
       article.append(open, button('削除', 'deck-delete', () => deleteDeck(deck), deck.name + 'を削除'), name, ...meta);
       grid.append(article);
     }
@@ -129,10 +131,10 @@
     $('deck-name').value = draft.name; $('deck-sort').value = draft.sort;
     $('deck-query').value = ''; $('search-input').value = '';
     $('deck-reset-filters').click();
-    feedback(''); setPane('adopted'); renderEditor();
+    feedback(''); setPane('adopted'); setCandidatesOpen(false); renderEditor();
     $('deck-name').focus();
   }
-  function resolved(key) { return catalog.get(key) || draft.cardSnapshots[key]; }
+  function resolved(key) { return catalog.get(key) || draft.cardSnapshots[key] || C.candidates(draft).find(c => c.cardKey === key)?.snapshot; }
   function save() {
     if (!draft) return;
     const name = $('deck-name').value.trim();
@@ -172,15 +174,43 @@
     renderStats();
     const grid = $('deck-copies'); grid.replaceChildren();
     if (!draft.cards.length) grid.append(el('p', 'deck-empty', '右のカードをここにドラッグして追加'));
+    const heroShown = new Set();
     for (const copy of C.orderedCopies(draft)) {
       const card = resolved(copy.cardKey), tile = el('div', 'deck-copy'); tile.dataset.copyId = copy.id;
       const open = button('', 'deck-copy-open', () => showCard(copy.cardKey), C.title(card) + 'の詳細を表示');
       open.append(image(card));
+      if (C.isHero(draft, copy.cardKey) && !heroShown.has(copy.cardKey)) {
+        heroShown.add(copy.cardKey);
+        const badge = el('span', 'deck-hero-badge', '★'); badge.title = '主役'; open.append(badge);
+      }
       makeDraggable(open, { kind: 'deck', copyId: copy.id, deckId: draft.id });
       tile.append(open);
       grid.append(tile);
     }
+    renderCandidates();
     updateSearchBadges();
+  }
+  function renderCandidates() {
+    const list = $('deck-candidates-list'), items = C.candidates(draft);
+    $('deck-candidates-count').textContent = String(items.length);
+    list.replaceChildren();
+    if (!items.length) { list.append(el('p', 'deck-candidates-empty', 'カード詳細の「＋ 採用候補」か、検索結果をここへドラッグして追加できます。')); return; }
+    for (const item of items) {
+      const card = resolved(item.cardKey), n = C.count(draft, item.cardKey);
+      const tile = el('div', 'deck-candidate'); tile.dataset.cardKey = item.cardKey;
+      const open = button('', 'deck-candidate-open', () => showCard(item.cardKey), C.title(card) + 'の詳細を表示（採用候補）');
+      open.append(image(card));
+      if (n) open.append(el('span', 'deck-candidate-badge', `採用${n}`));
+      open.append(el('span', 'deck-candidate-name', C.title(card)));
+      makeDraggable(open, { kind: 'candidate', key: item.cardKey });
+      tile.append(open);
+      list.append(tile);
+    }
+  }
+  function setCandidatesOpen(open) {
+    $('deck-candidates-toggle').setAttribute('aria-expanded', String(open));
+    $('deck-candidates-list').hidden = !open;
+    $('deck-candidates').classList.toggle('is-open', open);
   }
   function updateSearchBadges() {
     if (!draft) return;
@@ -196,6 +226,7 @@
   function clearDrag() {
     activeDrag = null;
     $('deck-copies').classList.remove('is-drag-over');
+    $('deck-candidates').classList.remove('is-drag-over');
     $('deck-catalog').classList.remove('is-remove-over');
   }
   function makeDraggable(node, data) {
@@ -203,7 +234,8 @@
     node.addEventListener('dragstart', e => {
       activeDrag = { ...data, deckId: draft.id };
       e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(activeDrag));
-      e.dataTransfer.effectAllowed = data.kind === 'catalog' ? 'copy' : 'move';
+      // Only deck copies move; catalog and candidate cards are copied in, and dropEffect must match.
+      e.dataTransfer.effectAllowed = data.kind === 'deck' ? 'move' : 'copy';
     });
     node.addEventListener('dragend', clearDrag);
   }
@@ -247,10 +279,44 @@
     const n = C.count(draft, selected); $('deck-quantity').value = n;
     $('deck-quantity-minus').disabled = n === 0;
     $('deck-set-cover').disabled = n === 0;
-    const active = draft.coverCardKey === selected;
+    const active = C.isHero(draft, selected);
     $('deck-set-cover').textContent = active ? '★' : '☆';
-    $('deck-set-cover').title = active ? '主役に設定済み' : '主役に設定';
+    $('deck-set-cover').title = n === 0 ? 'デッキに採用すると主役に設定できます' : active ? '主役から外す' : '主役に設定';
     $('deck-set-cover').setAttribute('aria-pressed', String(active));
+    const candidate = C.isCandidate(draft, selected);
+    $('deck-toggle-candidate').textContent = candidate ? '✓' : '＋';
+    $('deck-toggle-candidate').setAttribute('aria-pressed', String(candidate));
+    $('deck-toggle-candidate').setAttribute('aria-label', candidate ? '採用候補から外す' : '採用候補に追加');
+    $('deck-candidate-label').textContent = candidate ? '候補に登録済み' : '採用候補';
+    refreshOwned();
+  }
+  // Collection/favorite live in app.js (keyed by full card name). They are absent in the minimal test host.
+  function ownedStores() {
+    return {
+      collection: typeof userCollection !== 'undefined' && typeof saveCollection === 'function' ? { map: userCollection, save: saveCollection } : null,
+      favorite: typeof userFavorite !== 'undefined' && typeof saveFavorite === 'function' ? { map: userFavorite, save: saveFavorite } : null
+    };
+  }
+  function refreshOwned() {
+    const stores = ownedStores(), card = selected && resolved(selected);
+    for (const kind of ['collection', 'favorite']) {
+      const store = stores[kind];
+      $(`deck-${kind}-control`).hidden = !store || !card;
+      if (!store || !card) continue;
+      const n = Number(store.map[card.name]) || 0;
+      $(`deck-${kind}-count`).textContent = String(n);
+      $(`deck-${kind}-minus`).disabled = n === 0;
+    }
+  }
+  function changeOwned(kind, delta) {
+    const store = ownedStores()[kind], card = selected && resolved(selected);
+    if (!store || !card) return;
+    const n = Math.max(0, (Number(store.map[card.name]) || 0) + delta);
+    if (n > 999) return;
+    if (n === 0) delete store.map[card.name]; else store.map[card.name] = n;
+    try { store.save(); feedback(`${C.title(card)}：${kind === 'collection' ? 'コレクション' : 'ほしいもの'} ${n}枚`); }
+    catch (e) { feedback('保存できませんでした。' + e.message, true); }
+    refreshOwned();
   }
   function changeQuantity(n) {
     if (!draft || !selected) return;
@@ -407,15 +473,43 @@
     $('deck-quantity-minus').addEventListener('click', () => changeQuantity(C.count(draft, selected) - 1));
     $('deck-quantity-plus').addEventListener('click', () => changeQuantity(C.count(draft, selected) + 1));
     $('deck-quantity').addEventListener('change', e => changeQuantity(e.target.value === '' ? NaN : Number(e.target.value)));
-    $('deck-set-cover').addEventListener('click', () => { draft.coverCardKey = selected; renderEditor(); refreshQuantity(); });
+    $('deck-set-cover').addEventListener('click', () => {
+      if (!draft || !selected) return;
+      try { const on = C.toggleHero(draft, selected); renderEditor(); refreshQuantity(); feedback(C.title(resolved(selected)) + (on ? 'を主役に設定しました。' : 'を主役から外しました。')); }
+      catch (e) { feedback(e.message, true); }
+    });
+    $('deck-toggle-candidate').addEventListener('click', () => {
+      if (!draft || !selected) return;
+      const card = resolved(selected), on = C.toggleCandidate(draft, card);
+      renderEditor(); refreshQuantity(); feedback(C.title(card) + (on ? 'を採用候補に追加しました。' : 'を採用候補から外しました。'));
+    });
+    ['collection', 'favorite'].forEach(kind => {
+      $(`deck-${kind}-minus`).addEventListener('click', () => changeOwned(kind, -1));
+      $(`deck-${kind}-plus`).addEventListener('click', () => changeOwned(kind, 1));
+    });
+    $('deck-candidates-toggle').addEventListener('click', () => setCandidatesOpen($('deck-candidates-toggle').getAttribute('aria-expanded') !== 'true'));
+    const shelf = $('deck-candidates');
+    shelf.addEventListener('dragover', e => {
+      if (activeDrag?.kind === 'catalog') { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; shelf.classList.add('is-drag-over'); }
+    });
+    shelf.addEventListener('dragleave', e => { if (!shelf.contains(e.relatedTarget)) shelf.classList.remove('is-drag-over'); });
+    shelf.addEventListener('drop', e => {
+      e.preventDefault(); e.stopPropagation();
+      const data = dragData(e), card = data?.kind === 'catalog' ? catalog.get(data.key) : null;
+      clearDrag();
+      if (!card || !draft) return;
+      if (C.isCandidate(draft, data.key)) { feedback(C.title(card) + 'はすでに採用候補です。'); return; }
+      C.toggleCandidate(draft, card); setCandidatesOpen(true); renderEditor(); feedback(C.title(card) + 'を採用候補に追加しました。');
+    });
     const grid = $('deck-copies'), catalogPane = $('deck-catalog');
     grid.addEventListener('dragover', e => {
-      if (activeDrag?.kind === 'catalog') { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; grid.classList.add('is-drag-over'); }
+      if (activeDrag?.kind === 'catalog' || activeDrag?.kind === 'candidate') { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; grid.classList.add('is-drag-over'); }
     });
     grid.addEventListener('dragleave', e => { if (!grid.contains(e.relatedTarget)) grid.classList.remove('is-drag-over'); });
     grid.addEventListener('drop', e => {
       e.preventDefault(); e.stopPropagation();
-      const data = dragData(e), card = data?.kind === 'catalog' ? catalog.get(data.key) : null;
+      const data = dragData(e);
+      const card = data?.kind === 'catalog' ? catalog.get(data.key) : data?.kind === 'candidate' && draft ? resolved(data.key) : null;
       clearDrag();
       if (card && draft) { C.add(draft, card); renderEditor(); feedback(C.title(card) + 'を1枚追加しました。'); }
     });

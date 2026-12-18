@@ -287,3 +287,39 @@ body.deck-mode .header-right { margin-left: auto; }
   .deck-feedback { bottom: 76px; }
   .deck-cover-fan { margin-left: 4px; }
 }
+
+/* ===== Card dialog: candidate toggle and collection / wishlist steppers ===== */
+.deck-dialog-controls { row-gap: 12px; }
+.deck-candidate-control { display: flex; align-items: center; flex-direction: column; gap: 3px; }
+#deck-toggle-candidate { width: 40px; height: 40px; padding: 0; border: 0; border-radius: 8px; background: #a8a8a8; color: #fff; font-size: 26px; line-height: 40px; }
+#deck-toggle-candidate[aria-pressed="true"] { background: #3f87a6; }
+.deck-candidate-control span { color: #777; font-size: 12px; white-space: nowrap; }
+.deck-owned-control { grid-column: 2; text-align: center; }
+#deck-collection-control { grid-column: 2; }
+.deck-owned-count { display: inline-block; width: 34px; height: 34px; border-radius: 50%; background: #999; color: #fff; font-size: 20px; font-weight: 600; line-height: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+.deck-owned-control .deck-quantity-control button { font-size: 32px; line-height: 34px; }
+.deck-owned-control p { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.deck-owned-control p img { width: 18px; height: 18px; opacity: .55; }
+
+/* ===== Hero (主役) badge on the first copy of each hero card ===== */
+.deck-copy-open { position: relative; }
+.deck-hero-badge { position: absolute; top: -6px; left: -6px; width: 24px; height: 24px; border-radius: 50%; background: #ffd84d; color: #7a5600; font-size: 15px; line-height: 24px; text-align: center; box-shadow: 0 1px 3px #0005; pointer-events: none; }
+
+/* ===== Candidate shelf (採用候補) docked under the deck grid ===== */
+.deck-candidates { flex-shrink: 0; margin-top: 6px; border-top: 1px solid #d5d9de; background: #fff; }
+.deck-candidates.is-drag-over { outline: 3px dashed #3b82f6; outline-offset: -3px; background: #eff6ff; }
+.deck-candidates-toggle { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 6px 4px; font-size: 15px; font-weight: 700; color: #334155; text-align: left; }
+.deck-candidates-count { min-width: 22px; padding: 0 6px; border-radius: 10px; background: #e2e8f0; font-size: 12px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+.deck-candidates-caret::after { content: '▲'; font-size: 11px; color: #64748b; }
+.deck-candidates.is-open .deck-candidates-caret::after { content: '▼'; }
+.deck-candidates-list { display: flex; gap: 12px; overflow-x: auto; padding: 4px 4px 10px; scrollbar-width: thin; }
+.deck-candidates-empty { margin: 4px 0 6px; color: #64748b; font-size: 13px; }
+.deck-candidate { flex: 0 0 76px; width: 76px; min-width: 0; }
+.deck-candidate-open { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: grab; text-align: center; color: #222; }
+.deck-candidate-open img { display: block; width: 100%; aspect-ratio: 63/88; object-fit: contain; border-radius: 4px; }
+.deck-candidate-badge { position: absolute; top: 4px; right: 4px; padding: 1px 5px; border-radius: 4px; background: #3f87a6; color: #fff; font-size: 11px; font-weight: 700; }
+.deck-candidate-name { display: block; margin-top: 3px; font-size: 11px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width:768px) {
+  .deck-candidates { margin-top: 12px; }
+  .deck-candidate { flex-basis: 68px; width: 68px; }
+}
