@@ -83,35 +83,68 @@
       </button>
     </div>
 
-    <!-- 上昇ランキング -->
-    <section class="ranking-section">
-      <div class="section-header">
-        <div class="header-left-group">
-          <img src="images/icon-trend-up.svg" alt="上昇" class="title-icon">
-          <h2 class="section-title">今日の上昇ランキング（コレクション・ほしいものリスト内）</h2>
-        </div>
-        <div class="section-actions">
-          <span class="price-type-badge" id="price-type-label">買取価格</span>
-          <button class="refresh-btn" id="toggle-price-btn" title="価格タイプを切り替え">
-            <img src="images/icon-refresh.svg" alt="更新">
-          </button>
-        </div>
+    <!-- マイデッキ（続きから編集できる。未完成のデッキは残り枚数などを表示） -->
+    <section class="home-block" aria-labelledby="home-decks-title">
+      <div class="home-block-head">
+        <h2 id="home-decks-title">マイデッキ</h2>
+        <button type="button" class="home-more" data-tab="deck">すべて見る ›</button>
       </div>
-      
-      <div class="horizontal-card-list" id="up-ranking-list"></div>
+      <div class="home-deck-row" id="home-deck-row"></div>
     </section>
 
-    <!-- 下落ランキング -->
-    <section class="ranking-section">
-      <div class="section-header">
-        <div class="header-left-group">
-          <img src="images/icon-trend-down.svg" alt="下落" class="title-icon">
-          <h2 class="section-title">今日の下落ランキング（コレクション・ほしいものリスト内）</h2>
-        </div>
+    <!-- コレクション -->
+    <section class="home-block" aria-labelledby="home-collection-title">
+      <div class="home-block-head">
+        <h2 id="home-collection-title">コレクション</h2>
+        <button type="button" class="home-more" data-tab="collection">開く ›</button>
       </div>
-      
-      <div class="horizontal-card-list" id="down-ranking-list"></div>
+      <div class="home-stats">
+        <button type="button" class="home-stat" data-tab="collection"><span class="home-stat-label">所持</span><span class="home-stat-value" id="home-owned-count">—</span></button>
+        <button type="button" class="home-stat" data-tab="favorite"><span class="home-stat-label">ほしいもの</span><span class="home-stat-value" id="home-wanted-count">—</span></button>
+        <button type="button" class="home-stat" data-tab="deck"><span class="home-stat-label">デッキ</span><span class="home-stat-value" id="home-deck-count">—</span></button>
+      </div>
+      <h3 class="home-sub-title">ほしいもの</h3>
+      <div class="home-card-row" id="home-wanted-row"></div>
     </section>
+
+    <!-- コミュニティ機能（第2段階以降） -->
+    <section class="home-block home-soon">
+      <img src="images/nav-group.svg" alt="" class="home-soon-icon">
+      <p><strong>グループ機能は準備中です。</strong><br>始まると、新着チャットや自分への構築提案、受け渡しの予定がここに表示されます。</p>
+    </section>
+
+    <!-- 相場ランキング：ナビから外したため非表示。処理とデータは削除せず残している -->
+    <div id="home-price-rankings" hidden>
+      <!-- 上昇ランキング -->
+      <section class="ranking-section">
+        <div class="section-header">
+          <div class="header-left-group">
+            <img src="images/icon-trend-up.svg" alt="上昇" class="title-icon">
+            <h2 class="section-title">今日の上昇ランキング（コレクション・ほしいものリスト内）</h2>
+          </div>
+          <div class="section-actions">
+            <span class="price-type-badge" id="price-type-label">買取価格</span>
+            <button class="refresh-btn" id="toggle-price-btn" title="価格タイプを切り替え">
+              <img src="images/icon-refresh.svg" alt="更新">
+            </button>
+          </div>
+        </div>
+      
+        <div class="horizontal-card-list" id="up-ranking-list"></div>
+      </section>
+
+      <!-- 下落ランキング -->
+      <section class="ranking-section">
+        <div class="section-header">
+          <div class="header-left-group">
+            <img src="images/icon-trend-down.svg" alt="下落" class="title-icon">
+            <h2 class="section-title">今日の下落ランキング（コレクション・ほしいものリスト内）</h2>
+          </div>
+        </div>
+      
+        <div class="horizontal-card-list" id="down-ranking-list"></div>
+      </section>
+    </div>
 
   </main>
 
@@ -726,5 +759,6 @@
   <script src="app.js"></script>
   <script src="deck-core.js"></script>
   <script src="deck.js"></script>
+  <script src="home.js"></script>
 </body>
 </html>

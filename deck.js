@@ -530,6 +530,17 @@
     document.addEventListener('keydown', e => { if (draft && document.body.classList.contains('deck-mode') && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } });
     indexCatalog(); loadStore();
   }
-  window.TCGDeckUI = { beforeNavigation, openList, isEditing: () => Boolean(draft), setQuery };
+  // Entry points for the home screen: show the deck screen first, then open the editor.
+  function openDeck(id) {
+    switchView('deck');
+    if (!document.body.classList.contains('deck-mode') || draft) return;
+    const deck = decks.find(d => d.id === id);
+    if (deck) openEditor(deck); else feedback('デッキが見つかりません。', true);
+  }
+  function createDeck() {
+    switchView('deck');
+    if (document.body.classList.contains('deck-mode') && !draft && !storageError) openEditor();
+  }
+  window.TCGDeckUI = { beforeNavigation, openList, isEditing: () => Boolean(draft), setQuery, openDeck, createDeck };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

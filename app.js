@@ -345,6 +345,7 @@ function switchView(viewName) {
     document.body.classList.add('group-mode');
   } else {
     document.body.classList.add('home-mode');
+    window.TCGHome?.render();
   }
 }
 
