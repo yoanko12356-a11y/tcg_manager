@@ -424,7 +424,8 @@ function matchesCardSearchFilters(card, filters = {}) {
   const { normalizedKeywords = [], subQueryKeywords = [], slideConditions = [], selectedCivs = [],
     matchMode = 'or', powerMin = NaN, powerMax = NaN, costMin = NaN, costMax = NaN } = filters;
   if (!matchesUnifiedSearch(card, normalizedKeywords) || !matchesUnifiedSearch(card, subQueryKeywords)) return false;
-  if (!slideConditions.every(cond => matchesUnifiedSearch(card, cond.keywords))) return false;
+  // 追加キーワードは枠ごとに「または」、枠内のスペース区切りは「かつ」
+  if (slideConditions.length && !slideConditions.some(cond => matchesUnifiedSearch(card, cond.keywords))) return false;
   if (selectedCivs.length) {
     const civs = card._civList || [], individual = selectedCivs.filter(c => !['単色', '多色'].includes(c));
     const multi = selectedCivs.includes('多色'), mono = selectedCivs.includes('単色');
@@ -469,7 +470,7 @@ function renderSearchResults(filterText = "", reset = false) {
 // 最初からある1個目も含めて全部取得する！
 
 const slideSubRows =
-  document.querySelectorAll(".sub-search-row");
+  document.querySelectorAll("#dynamic-sub-search-container .sub-search-row");
 
 const slideConditions =
   Array.from(slideSubRows).map(row => {
@@ -1440,6 +1441,18 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+// 検索画面の「追加キーワード」枠を1つ作る（＋ボタンとリセットで共通）
+function createSubSearchRow() {
+  const row = document.createElement("div");
+  row.className = "sub-search-row display-flex gap-6 align-items-center";
+  row.innerHTML = `
+    <div class="position-relative flex-1 display-flex align-items-center">
+      <input type="text" class="slide-sub-input width-100 border-1-slate border-radius-6 font-size-085 outline-none bg-white" placeholder="追加キーワード..." aria-label="追加キーワード" />
+      <button type="button" class="remove-sub-search-btn cursor-pointer font-size-085 color-slate-400 display-flex align-items-center justify-content-center border-none bg-transparent" title="この枠を削除" aria-label="この枠を削除">✕</button>
+    </div>`;
+  return row;
+}
+
 function bindSubSearchRowEvents(row) {
 
   const inputEl =
@@ -1526,28 +1539,10 @@ function bindSubSearchRowEvents(row) {
 
   if (addSubBtn && dynamicContainer) {
     addSubBtn.addEventListener("click", () => {
-      const newRow = document.createElement("div");
-      newRow.className = "sub-search-row";
-     newRow.innerHTML = `
-  <div class="sub-search-input-wrap">
-    <input
-    type="text"
-    class="slide-sub-input"
-    placeholder="追加キーワード..."
-    />
-
-    <button
-      type="button"
-      class="remove-sub-search-btn cursor-pointer font-size-085 color-slate-400 display-flex align-items-center justify-content-center border-none bg-transparent"
-      title="削除"
-    >✕</button>
-  </div>
-`;
-
-      // 作成した新しい行にも同じイベントを適用！
+      const newRow = createSubSearchRow();
       bindSubSearchRowEvents(newRow);
-
       dynamicContainer.appendChild(newRow);
+      newRow.querySelector(".slide-sub-input")?.focus();
     });
   }
 
@@ -1568,23 +1563,7 @@ function bindSubSearchRowEvents(row) {
       // スライド内のサブ検索欄も1個目以外を削除し、1個目の中身を空にする
       const container = document.getElementById("dynamic-sub-search-container");
       if (container) {
-        container.innerHTML = `
-          <div class="sub-search-row">
-            <select class="slide-sub-type">
-              <option value="free">フリー</option>
-              <option value="text">テキスト</option>
-              <option value="race">種族</option>
-            </select>
-            <div class="sub-search-input-wrap">
-              <input
-                type="text"
-                class="slide-sub-input"
-                placeholder="追加キーワード..."
-              />
-              <button class="remove-sub-search-btn" title="削除">✕</button>
-            </div>
-          </div>
-        `;
+        container.replaceChildren(createSubSearchRow());
         const firstNewRow = container.querySelector(".sub-search-row");
         if (firstNewRow) bindSubSearchRowEvents(firstNewRow);
       }
@@ -2556,7 +2535,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
       // 3. サブ検索（複数の動的サブ検索条件に対応）
       if (drawerSlideConditions.length > 0) {
-        const matchesAllSlide = drawerSlideConditions.every(cond => {
+        // 枠ごとに「または」、枠内のスペース区切りは「かつ」（検索画面と同じ）
+        const matchesAllSlide = drawerSlideConditions.some(cond => {
           const type = cond.type;
           const kws = cond.keywords;
           if (type === 'free') {

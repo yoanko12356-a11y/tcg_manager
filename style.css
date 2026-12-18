@@ -1737,3 +1737,17 @@ body.group-mode #group-view { display: block; }
 body.prices-off .price-only,
 body.prices-off .price-container,
 body.prices-off .card-price-info { display: none; }
+
+/* 追加キーワード枠の説明と「または」の区切り */
+.sub-search-hint { font-size: .78rem; line-height: 1.6; color: #64748b; margin: -2px 0 10px; }
+#dynamic-sub-search-container .sub-search-row + .sub-search-row,
+#drawer-dynamic-sub-search-container .sub-search-row + .sub-search-row { position: relative; margin-top: 20px; }
+#dynamic-sub-search-container .sub-search-row + .sub-search-row::before,
+#drawer-dynamic-sub-search-container .sub-search-row + .sub-search-row::before {
+  content: "または"; position: absolute; top: -18px; left: 50%; transform: translateX(-50%);
+  font-size: .7rem; font-weight: 700; color: #94a3b8;
+}
+#dynamic-sub-search-container,
+#drawer-dynamic-sub-search-container { display: flex; flex-direction: column; gap: 0; }
+#dynamic-sub-search-container .sub-search-row:first-child,
+#drawer-dynamic-sub-search-container .sub-search-row:first-child { margin-top: 0; }
