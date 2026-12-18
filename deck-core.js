@@ -42,7 +42,9 @@
     delete deck.layout.positions[copyId];
     if (!count(deck, copy.cardKey)) {
       delete deck.cardSnapshots[copy.cardKey];
+      if (Array.isArray(deck.heroCardKeys)) deck.heroCardKeys = deck.heroCardKeys.filter(k => k !== copy.cardKey);
       if (deck.coverCardKey === copy.cardKey) deck.coverCardKey = null;
+      syncCover(deck);
     }
   }
   function setQuantity(deck, card, quantity) {
@@ -59,6 +61,33 @@
       const delta = ca === cb ? 0 : (ca - cb) * (deck.sort === 'cost-desc' ? -1 : 1);
       return delta || (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity);
     });
+  }
+  // Heroes (主役) are optional and may be several. Older saves only have coverCardKey,
+  // so heroCardKeys is derived from it until the deck is edited; coverCardKey always mirrors
+  // the first hero so it keeps working as the representative image.
+  function heroes(deck) {
+    if (Array.isArray(deck.heroCardKeys)) return deck.heroCardKeys.slice();
+    return deck.coverCardKey ? [deck.coverCardKey] : [];
+  }
+  function syncCover(deck) {
+    if (Array.isArray(deck.heroCardKeys)) deck.coverCardKey = deck.heroCardKeys[0] ?? null;
+  }
+  function isHero(deck, key) { return heroes(deck).includes(key); }
+  function toggleHero(deck, key) {
+    if (!count(deck, key)) throw new Error('デッキに採用していないカードは主役に設定できません。');
+    const list = heroes(deck);
+    deck.heroCardKeys = list.includes(key) ? list.filter(k => k !== key) : [...list, key];
+    syncCover(deck);
+    return deck.heroCardKeys.includes(key);
+  }
+  // Candidates (採用候補) are a personal shortlist, independent of adoption, with their own snapshot.
+  function candidates(deck) { return Array.isArray(deck.candidates) ? deck.candidates : []; }
+  function isCandidate(deck, key) { return candidates(deck).some(c => c.cardKey === key); }
+  function toggleCandidate(deck, card) {
+    const key = cardKey(card), list = candidates(deck);
+    if (list.some(c => c.cardKey === key)) { deck.candidates = list.filter(c => c.cardKey !== key); return false; }
+    deck.candidates = [...list, { cardKey: key, snapshot: snapshot(card), addedAt: new Date().toISOString() }];
+    return true;
   }
   function status(deck) {
     const n = deck.cards.length;
@@ -78,6 +107,16 @@
       ids.add(copy.id);
     }
     if (deck.coverCardKey != null && (typeof deck.coverCardKey !== 'string' || !deck.cards.some(c => c.cardKey === deck.coverCardKey))) throw new Error('主役カードの保存形式が不正です。');
+    if (deck.heroCardKeys !== undefined) {
+      const keys = deck.heroCardKeys;
+      if (!Array.isArray(keys) || new Set(keys).size !== keys.length || keys.some(k => typeof k !== 'string' || !deck.cards.some(c => c.cardKey === k)) ||
+        (deck.coverCardKey ?? null) !== (keys[0] ?? null)) throw new Error('主役カードの保存形式が不正です。');
+    }
+    if (deck.candidates !== undefined) {
+      const list = deck.candidates;
+      if (!Array.isArray(list) || list.length > 1000 || new Set(list.map(c => c?.cardKey)).size !== list.length ||
+        list.some(c => !c || typeof c.cardKey !== 'string' || !c.snapshot || typeof c.snapshot.name !== 'string' || !c.snapshot.name)) throw new Error('採用候補の保存形式が不正です。');
+    }
     if (deck.layout.order.length !== ids.size || new Set(deck.layout.order).size !== ids.size || deck.layout.order.some(v => !ids.has(v))) throw new Error('カード表示順の保存形式が不正です。');
     return deck;
   }
@@ -94,5 +133,5 @@
     decks.forEach(validate);
     storage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: 1, decks }));
   }
-  return { STORAGE_KEY, id, cardKey, title, cost, snapshot, create, clone, count, add, remove, setQuantity, orderedCopies, status, cover, validate, read, write };
+  return { STORAGE_KEY, id, cardKey, title, cost, snapshot, create, clone, count, add, remove, setQuantity, orderedCopies, heroes, isHero, toggleHero, candidates, isCandidate, toggleCandidate, status, cover, validate, read, write };
 });

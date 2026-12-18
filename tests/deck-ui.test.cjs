@@ -108,3 +108,28 @@ test('a stale or malformed drag payload does not remove or add cards',()=>{
  }
  assert.equal(ui.get('deck-count').textContent,'0/40枚');
 });
+test('several heroes from the dialog survive save/reload; candidates can be added by drag and adopted by drag',()=>{
+ const ui=setup();ui.nav('deck');ui.get('deck-create').click();
+ const results=ui.get('deck-search-results').children;
+ drag(ui,results[0].children[0],ui.get('deck-copies'));drag(ui,results[1].children[0],ui.get('deck-copies'));
+ results[0].children[0].click();ui.get('deck-set-cover').click();assert.equal(ui.get('deck-set-cover').getAttribute('aria-pressed'),'true');
+ ui.get('deck-dialog-close').click();results[1].children[0].click();ui.get('deck-set-cover').click();ui.get('deck-dialog-close').click();
+ drag(ui,results[1].children[0],ui.get('deck-candidates'));
+ assert.equal(ui.get('deck-candidates-count').textContent,'1');assert.equal(ui.get('deck-candidates-list').hidden,false);
+ const candidate=ui.get('deck-candidates-list').children[0].children[0];
+ const t=drag(ui,candidate,ui.get('deck-copies'));assert.equal(ui.get('deck-count').textContent,'3/40枚');
+ assert.equal(t.effectAllowed,'copy','browsers refuse a copy drop when the drag only allows move');
+ ui.get('deck-name').value='主役テスト';ui.get('deck-name').dispatch('input');ui.get('deck-header-save').click();
+ const [d]=C.read(ui.store);assert.equal(C.heroes(d).length,2);assert.equal(d.coverCardKey,C.heroes(d)[0]);assert.equal(C.candidates(d).length,1);
+ const reloaded=setup(ui.store);reloaded.nav('deck');reloaded.get('deck-list-grid').children[0].children[0].click();
+ assert.equal(reloaded.get('deck-candidates-count').textContent,'1');
+ assert.equal(ui.store.getItem('tcg_collection'),'{"preserve":4}');assert.equal(ui.store.getItem('tcg_favorite'),'{"wanted":2}');
+});
+test('dialog candidate toggle adds and removes; owned steppers stay hidden without app collection storage',()=>{
+ const ui=setup();ui.nav('deck');ui.get('deck-create').click();
+ ui.get('deck-search-results').children[0].children[0].click();
+ assert.equal(ui.get('deck-collection-control').hidden,true);assert.equal(ui.get('deck-favorite-control').hidden,true);
+ assert.equal(ui.get('deck-set-cover').disabled,true,'not adopted yet, so no hero');
+ ui.get('deck-toggle-candidate').click();assert.equal(ui.get('deck-toggle-candidate').getAttribute('aria-pressed'),'true');assert.equal(ui.get('deck-candidates-count').textContent,'1');
+ ui.get('deck-toggle-candidate').click();assert.equal(ui.get('deck-candidates-count').textContent,'0');
+});

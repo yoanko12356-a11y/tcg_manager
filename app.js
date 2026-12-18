@@ -4,6 +4,10 @@ let priceData = {};
 let displayedCount = 40; // 最初は40枚表示！
 const PRICE_DATA_BASE_URL = 'https://raw.githubusercontent.com/yoanko12356-a11y/tcg_manager/refs/heads/main/data';
 const PRICE_FILES_INDEX_URL = `${PRICE_DATA_BASE_URL}/price_files.json`;
+// 相場機能のON/OFF。現在は「相場はとりあえず不要」のためOFF。
+// OFFの間は価格ファイル（1か月約100MB）を読み込まず、価格表示も隠す。
+// true に戻せば読込・表示とも従来どおり動く（価格データと収集処理は削除していない）。
+const PRICE_FEATURE_ENABLED = false;
 
 function getTodayIso() {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -282,19 +286,10 @@ function switchView(viewName) {
   const collectionView = document.getElementById('collection-view');
   const favoriteView = document.getElementById('favorite-view');
   const marketView = document.getElementById('market-view');
-  
-  // アイコンをIDで取得
-  const favoriteIcon = document.getElementById('favorite-icon');
-  const marketIcon = document.getElementById('market-icon');
 
   // ビュー切り替え時にドロワーが開いていれば閉じる
   const drawer = document.getElementById('search-drawer');
   if (drawer) {
-    drawer.classList.remove('show');
-  }
-
-  // ★コレクションまたはお気に入りモード以外なら「カードを追加」ドロワーも強制的に閉じる
-  if (viewName !== 'collection' && viewName !== 'favorite' && drawer) {
     drawer.classList.remove('show');
   }
 
@@ -310,56 +305,51 @@ function switchView(viewName) {
 
   if (!homeView || !searchView) return;
 
-  // いったんすべてのビューを非表示にする
-
-  document.querySelectorAll('.header-nav-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.tab === viewName);
+  // ほしいものはコレクション内の切り替えなので、ナビ上はコレクションを選択状態にする
+  const navTab = viewName === 'favorite' ? 'collection' : viewName;
+  ['.header-nav-btn', '.app-bottom-nav-btn'].forEach(selector => {
+    document.querySelectorAll(selector).forEach(btn => {
+      const active = btn.dataset.tab === navTab;
+      btn.classList.toggle('active', active);
+      if (active) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
+    });
+  });
+  document.querySelectorAll('.collection-switch-btn').forEach(btn => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.tab === viewName));
   });
 
-  // モードごとに表示とアイコン・classを切り替える
-  document.body.classList.remove('deck-mode');
+  // モードごとに表示を切り替える（いったん全モードのclassを外す）
+  const modes = ['home-mode', 'search-mode', 'collection-mode', 'favorite-mode', 'market-mode', 'group-mode', 'deck-mode'];
+  document.body.classList.remove(...modes);
+
   if (viewName === 'deck') {
-    document.body.classList.remove('home-mode', 'search-mode', 'collection-mode', 'favorite-mode', 'market-mode');
     document.body.classList.add('deck-mode');
     window.TCGDeckUI?.openList();
     return;
   }
   if (viewName === 'search') {
-    document.body.classList.remove('home-mode', 'collection-mode', 'favorite-mode', 'market-mode');
     document.body.classList.add('search-mode');
-    
-    if (favoriteIcon) favoriteIcon.src = 'images/nav-favorite-active.svg';
-
   } else if (viewName === 'collection') {
     if (collectionView) {
       renderCollectionCards();
     }
-    document.body.classList.remove('home-mode', 'search-mode', 'favorite-mode', 'market-mode');
     document.body.classList.add('collection-mode');
-    
   } else if (viewName === 'favorite') {
     if (favoriteView) {
       renderFavoriteCards();
     }
-    document.body.classList.remove('home-mode', 'search-mode', 'collection-mode', 'market-mode');
     document.body.classList.add('favorite-mode');
-    if (favoriteIcon) favoriteIcon.src = 'images/nav-favorite-active.svg';
-
   } else if (viewName === 'market') {
+    // 相場はナビから外したが、画面と価格処理は残している
     if (marketView) {
       renderMarketRankings();
     }
-    document.body.classList.remove('home-mode', 'search-mode', 'collection-mode', 'favorite-mode');
     document.body.classList.add('market-mode');
-    if (marketIcon) marketIcon.src = 'images/nav-market-active.svg';
-
+  } else if (viewName === 'group') {
+    document.body.classList.add('group-mode');
   } else {
-    // ホームモード
-    document.body.classList.remove('search-mode', 'collection-mode', 'favorite-mode', 'market-mode');
     document.body.classList.add('home-mode');
-    
-    if (favoriteIcon) favoriteIcon.src = 'images/nav-favorite.svg';
-    if (marketIcon) marketIcon.src = 'images/nav-market.svg';
+    window.TCGHome?.render();
   }
 }
 
@@ -504,7 +494,7 @@ const slideConditions =
   );
 
   // 選択中の文明ボタンを取得
-  const selectedCivs = Array.from(document.querySelectorAll('.civ-btn.active')).map(b => b.dataset.civ);
+  const selectedCivs = Array.from(document.querySelectorAll('#search-view .civ-btn.active')).map(b => b.dataset.civ);
 
  const filtered = allCards.filter(card => matchesCardSearchFilters(card, {
     normalizedKeywords, subQueryKeywords, slideConditions, selectedCivs,
@@ -639,12 +629,13 @@ document.addEventListener("DOMContentLoaded", () => {
   civButtons.forEach(btn => {
     btn.addEventListener('click', () => {
       btn.classList.toggle('active'); // 複数選択のためにトグルするよ！
-      
-      // ★いまコレクション画面が開いているかどうかをチェックするんだ！
-      const collectionView = document.getElementById('collection-view');
 
-      if (document.body.classList.contains('collection-mode')) {
+      // 文明ボタンは画面ごとに独立。押したボタンがある画面だけを再描画する
+      const viewId = btn.closest('main')?.id;
+      if (viewId === 'collection-view') {
         renderCollectionCards();
+      } else if (viewId === 'favorite-view') {
+        renderFavoriteCards();
       } else {
         switchView('search');
         const searchInput = document.getElementById("search-input");
@@ -905,7 +896,6 @@ function setupNavigationAndSearch() {
   const searchInput = document.getElementById("search-input");
   const searchIcon = document.getElementById("search-trigger-icon");
   const logoHome = document.getElementById("logo-home");
-  const headerHomeBtn = document.getElementById("header-home-btn");
 
   if (searchInput) {
     let searchDebounceTimer = null;
@@ -957,6 +947,13 @@ function setupNavigationAndSearch() {
     });
   });
 
+  // グループタブ（準備中画面）
+  document.querySelectorAll('[data-tab="group"]').forEach(btn => {
+    btn.addEventListener("click", () => {
+      switchView('group');
+    });
+  });
+
   // ★ここに追加！相場タブがクリックされたときの処理
   document.querySelectorAll('[data-tab="market"]').forEach(btn => {
     btn.addEventListener("click", () => {
@@ -972,13 +969,15 @@ function setupNavigationAndSearch() {
     });
   }
 
-  if (headerHomeBtn) {
-    headerHomeBtn.addEventListener("click", () => {
+  // ホームボタン（PCヘッダー・スマホ下部ナビ共通）
+  document.querySelectorAll('[data-tab="home"]').forEach(btn => {
+    btn.addEventListener("click", () => {
       switchView('home');
+      if (!document.body.classList.contains('home-mode')) return;
       if (searchInput) searchInput.value = "";
       renderRankings();
     });
-  }
+  });
 
   window.addEventListener('scroll', () => {
     const searchView = document.getElementById('search-view');
@@ -1148,8 +1147,9 @@ function openCardModal(cardData) {
     return { labels, dataPrices };
   }
 
-  const canvasEl = document.getElementById('priceChart');
-  if (canvasEl) {
+  const canvasEl = PRICE_FEATURE_ENABLED ? document.getElementById('priceChart') : null;
+  // Chart.js が読み込めなかった場合はグラフだけ省略し、詳細画面は開けるようにする
+  if (canvasEl && typeof Chart !== 'undefined') {
     if (window.myCardChart instanceof Chart) {
       window.myCardChart.destroy();
     }
@@ -1220,6 +1220,7 @@ function openCardModal(cardData) {
 
           btn.classList.add('active');
 
+          if (!window.myCardChart) return;
           const filtered = getChartData(buttons[btnId]);
           window.myCardChart.data.labels = filtered.labels;
           window.myCardChart.data.datasets[0].data = filtered.dataPrices;
@@ -1311,6 +1312,14 @@ if (modalCloseBtn) {
   });
 }
 
+// Escキーで閉じる（拡大画像が開いていればそちらを先に閉じる）
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const zoom = document.getElementById('image-zoom-modal');
+  if (zoom && zoom.classList.contains('active')) { zoom.classList.remove('active'); return; }
+  if (modal && modal.classList.contains('active')) modal.classList.remove('active');
+});
+
 if (modal) {
   modal.addEventListener('click', (e) => {
     if (e.target === modal) {
@@ -1347,9 +1356,10 @@ if (toggleBtn) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  document.body.classList.toggle('prices-off', !PRICE_FEATURE_ENABLED);
   setupNavigationAndSearch();
   loadCards();
-  loadPrices();
+  if (PRICE_FEATURE_ENABLED) loadPrices();
 
 
   // ▼ 並び替えセレクトボックスの変更検知 ▼
@@ -1580,7 +1590,7 @@ function bindSubSearchRowEvents(row) {
       }
 
       // 文明ボタンのアクティブも全部外す
-      document.querySelectorAll('.civ-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('#search-view .civ-btn').forEach(b => b.classList.remove('active'));
 
       switchView('search');
       renderSearchResults("", true); // 空文字を渡して全カードを再表示！
@@ -1617,13 +1627,8 @@ function renderFavoriteCards() {
   const selectedCivs = Array.from(document.querySelectorAll('#favorite-view .civ-btn.active')).map(b => b.dataset.civ);
   if (selectedCivs.length > 0) {
     displayCards = displayCards.filter(card => {
-      const rawCivs = card.civilizations || [];
-      let civs = [];
-      rawCivs.forEach(c => {
-        if (typeof c === 'string') civs.push(...c.split('/'));
-        else civs.push(c);
-      });
-      civs = [...new Set(civs)];
+      // civilizations は面ごとの入れ子配列なので、読込時に平らにした _civList を使う
+      const civs = card._civList || [];
 
       const isMulti = civs.length > 1;
       const isMono = !isMulti && civs.length === 1;
@@ -2021,16 +2026,11 @@ function renderCollectionCards() {
   }
 
   // 3. 検索画面と共通の文明フィルターが選ばれていれば連動させる
-  const selectedCivs = Array.from(document.querySelectorAll('.civ-btn.active')).map(b => b.dataset.civ);
+  const selectedCivs = Array.from(document.querySelectorAll('#collection-view .civ-btn.active')).map(b => b.dataset.civ);
   if (selectedCivs.length > 0) {
     displayCards = displayCards.filter(card => {
-      const rawCivs = card.civilizations || [];
-      let civs = [];
-      rawCivs.forEach(c => {
-        if (typeof c === 'string') civs.push(...c.split('/'));
-        else civs.push(c);
-      });
-      civs = [...new Set(civs)];
+      // civilizations は面ごとの入れ子配列なので、読込時に平らにした _civList を使う
+      const civs = card._civList || [];
 
       const isMulti = civs.length > 1;
       const isMono = !isMulti && civs.length === 1;
@@ -2997,6 +2997,25 @@ if (favoriteViewEl) {
       if (colSortSelect) colSortSelect.value = "release-new";
 
       if (typeof renderCollectionCards === 'function') renderCollectionCards();
+    });
+  }
+
+  // ほしいもの画面の検索・並べ替え・リセット（コレクション画面と同じ動き）
+  const favSearchInput = document.getElementById("favorite-search-input");
+  if (favSearchInput) {
+    favSearchInput.addEventListener("input", () => renderFavoriteCards());
+  }
+  const favSortSelect = document.getElementById("favorite-sort-select");
+  if (favSortSelect) {
+    favSortSelect.addEventListener("change", () => renderFavoriteCards());
+  }
+  const favResetBtn = document.getElementById("favorite-reset-btn");
+  if (favResetBtn) {
+    favResetBtn.addEventListener("click", () => {
+      if (favSearchInput) favSearchInput.value = "";
+      document.querySelectorAll('#favorite-view .civ-btn').forEach(b => b.classList.remove('active'));
+      if (favSortSelect) favSortSelect.value = favSortSelect.options[0]?.value || "release-new";
+      renderFavoriteCards();
     });
   }
 });
