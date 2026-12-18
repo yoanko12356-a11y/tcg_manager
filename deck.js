@@ -253,6 +253,7 @@
     $('deck-dialog-title').textContent = C.title(card);
     $('deck-dialog-code').textContent = C.snapshot(card).product_code;
     const img = $('deck-dialog-image'); img.src = card.image_url || card.image || card.img || ''; img.alt = C.title(card);
+    window.TCGCardFaces?.attach(img, catalog.get(key) || card);
     const faces = card._faces || buildCardFaces(card), specs = $('deck-dialog-specs'); specs.replaceChildren();
     const civ = civilizationIcons.find(([name]) => name === faces[0]?.civilizations?.[0]);
     $('deck-dialog-civ').src = `images/icon-civ-${civ?.[1] || 'zero'}.svg`;

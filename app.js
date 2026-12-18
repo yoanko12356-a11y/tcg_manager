@@ -1089,6 +1089,8 @@ function openCardModal(cardData) {
   document.getElementById('modal-card-code').textContent = cardData.code;
   document.getElementById('modal-card-price').textContent = cardData.price;
   const sourceCard = cardData.cardData || allCards.find(card => card.name === cardData.name);
+  // 裏面があるカード（サイキック・ドラグハートなど）はスワイプ／ボタンで裏返せる
+  window.TCGCardFaces?.attach(document.getElementById('modal-card-img'), sourceCard);
   renderModalCardSpecs(sourceCard);
   renderModalCardText(sourceCard);
   
@@ -1420,6 +1422,8 @@ document.addEventListener("DOMContentLoaded", () => {
   if (modalImg && zoomModal && zoomedImg) {
     modalImg.addEventListener('click', () => {
       zoomedImg.src = modalImg.src;
+      // 逆さに読む面（3D龍解など）は拡大表示でも180°回転させる
+      zoomedImg.style.transform = modalImg.dataset.faceRotated === '1' ? 'rotate(180deg)' : '';
       zoomModal.classList.add('active');
     });
 
