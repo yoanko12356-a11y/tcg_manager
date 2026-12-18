@@ -4,6 +4,10 @@ let priceData = {};
 let displayedCount = 40; // 最初は40枚表示！
 const PRICE_DATA_BASE_URL = 'https://raw.githubusercontent.com/yoanko12356-a11y/tcg_manager/refs/heads/main/data';
 const PRICE_FILES_INDEX_URL = `${PRICE_DATA_BASE_URL}/price_files.json`;
+// 相場機能のON/OFF。現在は「相場はとりあえず不要」のためOFF。
+// OFFの間は価格ファイル（1か月約100MB）を読み込まず、価格表示も隠す。
+// true に戻せば読込・表示とも従来どおり動く（価格データと収集処理は削除していない）。
+const PRICE_FEATURE_ENABLED = false;
 
 function getTodayIso() {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -1143,7 +1147,7 @@ function openCardModal(cardData) {
     return { labels, dataPrices };
   }
 
-  const canvasEl = document.getElementById('priceChart');
+  const canvasEl = PRICE_FEATURE_ENABLED ? document.getElementById('priceChart') : null;
   // Chart.js が読み込めなかった場合はグラフだけ省略し、詳細画面は開けるようにする
   if (canvasEl && typeof Chart !== 'undefined') {
     if (window.myCardChart instanceof Chart) {
@@ -1352,9 +1356,10 @@ if (toggleBtn) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  document.body.classList.toggle('prices-off', !PRICE_FEATURE_ENABLED);
   setupNavigationAndSearch();
   loadCards();
-  loadPrices();
+  if (PRICE_FEATURE_ENABLED) loadPrices();
 
 
   // ▼ 並び替えセレクトボックスの変更検知 ▼

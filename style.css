@@ -1732,3 +1732,8 @@ body.group-mode #group-view { display: block; }
   .home-card { flex-basis: 84px; }
   .home-soon { gap: 12px; }
 }
+
+/* 相場機能OFF（app.js の PRICE_FEATURE_ENABLED）の間は価格表示を隠す */
+body.prices-off .price-only,
+body.prices-off .price-container,
+body.prices-off .card-price-info { display: none; }

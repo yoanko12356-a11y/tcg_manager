@@ -122,3 +122,11 @@ git clone /Users/kawauchiharuto/Desktop/tcg_manager/.backups/before-deck-stage1-
 - コレクション：所持・ほしいもの（種類数と枚数）、デッキ数。ほしいものカードを最大12件並べ、タップでカード詳細を開く。
 - グループ機能が準備中であることの案内。
 - 相場ランキングは `#home-price-rankings`（hidden）の中に残しており、`renderRankings()` も従来どおり動く。削除は未決定。
+
+## 相場機能のON/OFF
+
+`app.js` 冒頭の `PRICE_FEATURE_ENABLED` で切り替える。現在は `false`。
+
+- `false`：価格ファイル（`price_files.json` と月別ファイル、各約100MB）を読み込まない。カード一覧の価格行と、カード詳細の現在相場・平均価格・グラフ・ショップ情報を隠す（`body.prices-off` と `.price-only`）。
+- `true`：読込も表示も従来どおり。
+- 価格データ（`data/`）と収集スクリプトは削除していない。GitHub Actions の自動更新（Auto Update Monthly Prices）は手動で無効化したまま。
