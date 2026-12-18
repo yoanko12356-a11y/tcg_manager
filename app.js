@@ -425,7 +425,7 @@ function matchesCardSearchFilters(card, filters = {}) {
     matchMode = 'or', powerMin = NaN, powerMax = NaN, costMin = NaN, costMax = NaN } = filters;
   if (!matchesUnifiedSearch(card, normalizedKeywords) || !matchesUnifiedSearch(card, subQueryKeywords)) return false;
   // 追加キーワードは枠ごとに「または」、枠内のスペース区切りは「かつ」
-  if (slideConditions.length && !slideConditions.some(cond => matchesUnifiedSearch(card, cond.keywords))) return false;
+  if (slideConditions.length && !slideConditions.some(cond => matchesKeywordsByType(card, cond.keywords, cond.type))) return false;
   if (selectedCivs.length) {
     const civs = card._civList || [], individual = selectedCivs.filter(c => !['単色', '多色'].includes(c));
     const multi = selectedCivs.includes('多色'), mono = selectedCivs.includes('単色');
@@ -442,6 +442,24 @@ function matchesCardSearchFilters(card, filters = {}) {
   }
   return [powerMin, powerMax, costMin, costMax].every(Number.isNaN) ||
     (card._faces || buildCardFaces(card)).some(face => faceMatchesNumberRange(face, powerMin, powerMax, costMin, costMax));
+}
+
+// 追加キーワード枠の種類ごとの判定（枠内のキーワードはすべて一致＝かつ）
+// all: 名前・型番・読み・種類・種族・テキスト / name: 名前と読み / text: 能力テキスト / race: 種族
+function matchesKeywordsByType(card, keywords, type = 'all') {
+  if (!keywords || keywords.length === 0) return true;
+  if (type === 'name') {
+    const nameNorm = card._nameNorm || normalizeQuery(card.name || "");
+    const rubyNorm = card._rubyNorm || normalizeQuery(card.ruby || "");
+    return keywords.every(kw => nameNorm.includes(kw) || rubyNorm.includes(kw));
+  }
+  if (type === 'text' || type === 'race') {
+    return (card._faces || buildCardFaces(card)).some(face => {
+      const field = normalizeQuery(type === 'text' ? face.text : face.race);
+      return keywords.every(kw => field.includes(kw));
+    });
+  }
+  return matchesUnifiedSearch(card, keywords);
 }
 
 function renderSearchResults(filterText = "", reset = false) {
@@ -488,7 +506,8 @@ const slideConditions =
         .map(kw => normalizeQuery(kw))
         .filter(Boolean);
 
-    return {type: "free",keywords: keywords};
+    const typeSelect = row.querySelector(".slide-sub-type");
+    return { type: typeSelect ? typeSelect.value : "all", keywords: keywords };
 
   }).filter(
     cond => cond.keywords.length > 0
@@ -1446,6 +1465,12 @@ function createSubSearchRow() {
   const row = document.createElement("div");
   row.className = "sub-search-row display-flex gap-6 align-items-center";
   row.innerHTML = `
+    <select class="slide-sub-type" aria-label="探す対象">
+      <option value="all">すべて</option>
+      <option value="name">名前</option>
+      <option value="text">テキスト</option>
+      <option value="race">種族</option>
+    </select>
     <div class="position-relative flex-1 display-flex align-items-center">
       <input type="text" class="slide-sub-input width-100 border-1-slate border-radius-6 font-size-085 outline-none bg-white" placeholder="追加キーワード..." aria-label="追加キーワード" />
       <button type="button" class="remove-sub-search-btn cursor-pointer font-size-085 color-slate-400 display-flex align-items-center justify-content-center border-none bg-transparent" title="この枠を削除" aria-label="この枠を削除">✕</button>
@@ -1460,6 +1485,14 @@ function bindSubSearchRowEvents(row) {
 
   const removeBtn =
     row.querySelector(".remove-sub-search-btn");
+  const typeSelect = row.querySelector(".slide-sub-type");
+  if (typeSelect) {
+    typeSelect.addEventListener("change", () => {
+      switchView('search');
+      const searchInput = document.getElementById("search-input");
+      renderSearchResults(searchInput ? searchInput.value : "", true);
+    });
+  }
 
 
   // 検索欄に文字を入力したとき
@@ -2241,6 +2274,12 @@ document.addEventListener("DOMContentLoaded", () => {
       const newRow = document.createElement("div");
       newRow.className = "sub-search-row";
       newRow.innerHTML = `
+      <select class="slide-sub-type select-sub-type" aria-label="探す対象">
+        <option value="free">フリー</option>
+        <option value="name">名前</option>
+        <option value="text">テキスト</option>
+        <option value="race">種族</option>
+      </select>
       <div class="sub-search-input-wrap">
 
         <input
@@ -2541,6 +2580,8 @@ document.addEventListener("DOMContentLoaded", () => {
           const kws = cond.keywords;
           if (type === 'free') {
             return kws.every(kw => nameNorm.includes(kw) || textNorm.includes(kw) || raceNorm.includes(kw) || rubyNorm.includes(kw));
+          } else if (type === 'name') {
+            return kws.every(kw => nameNorm.includes(kw) || rubyNorm.includes(kw));
           } else if (type === 'text') {
             return kws.every(kw => textNorm.includes(kw) || rubyNorm.includes(kw));
           } else if (type === 'race') {

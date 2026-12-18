@@ -1751,3 +1751,4 @@ body.prices-off .card-price-info { display: none; }
 #drawer-dynamic-sub-search-container { display: flex; flex-direction: column; gap: 0; }
 #dynamic-sub-search-container .sub-search-row:first-child,
 #drawer-dynamic-sub-search-container .sub-search-row:first-child { margin-top: 0; }
+#dynamic-sub-search-container .slide-sub-type { flex: 0 0 auto; width: 84px; padding: 6px 4px; }

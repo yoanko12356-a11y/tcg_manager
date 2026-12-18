@@ -255,14 +255,19 @@
     <!-- サブ検索条件エリア -->
     <div class="margin-bottom-16 border-top-slate padding-top-12">
       <label class="font-size-085 color-slate-500 display-block margin-bottom-8 font-weight-bold">サブ検索条件の追加</label>
-      <p class="sub-search-hint">枠どうしは「または」、1つの枠にスペースで並べると「かつ」になります。<br>例：「ハンター ドラゴン」→ 両方を含むカード</p>
+      <p class="sub-search-hint">枠どうしは「または」、1つの枠にスペースで並べると「かつ」になります。<br>例：「ハンター ドラゴン」→ 両方を含むカード。左の切り替えで「名前」だけなどに絞れます。</p>
 
       <!-- 動的にサブ検索欄が追加されるコンテナ -->
 <div id="dynamic-sub-search-container" class="display-flex flex-column gap-8 margin-bottom-12">
 
   <!-- 初期状態のサブ検索欄 -->
   <div class="sub-search-row display-flex gap-6 align-items-center">
-
+    <select class="slide-sub-type" aria-label="探す対象">
+      <option value="all">すべて</option>
+      <option value="name">名前</option>
+      <option value="text">テキスト</option>
+      <option value="race">種族</option>
+    </select>
     <div class="position-relative flex-1 display-flex align-items-center">
 
       <input
@@ -597,6 +602,7 @@
         <div class="sub-search-row display-flex gap-6 align-items-center">
           <select class="slide-sub-type select-sub-type">
             <option value="free">フリー</option>
+            <option value="name">名前</option>
             <option value="text">テキスト</option>
             <option value="race">種族</option>
           </select>
