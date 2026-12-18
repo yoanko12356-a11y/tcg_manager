@@ -282,19 +282,10 @@ function switchView(viewName) {
   const collectionView = document.getElementById('collection-view');
   const favoriteView = document.getElementById('favorite-view');
   const marketView = document.getElementById('market-view');
-  
-  // アイコンをIDで取得
-  const favoriteIcon = document.getElementById('favorite-icon');
-  const marketIcon = document.getElementById('market-icon');
 
   // ビュー切り替え時にドロワーが開いていれば閉じる
   const drawer = document.getElementById('search-drawer');
   if (drawer) {
-    drawer.classList.remove('show');
-  }
-
-  // ★コレクションまたはお気に入りモード以外なら「カードを追加」ドロワーも強制的に閉じる
-  if (viewName !== 'collection' && viewName !== 'favorite' && drawer) {
     drawer.classList.remove('show');
   }
 
@@ -310,56 +301,50 @@ function switchView(viewName) {
 
   if (!homeView || !searchView) return;
 
-  // いったんすべてのビューを非表示にする
-
-  document.querySelectorAll('.header-nav-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.tab === viewName);
+  // ほしいものはコレクション内の切り替えなので、ナビ上はコレクションを選択状態にする
+  const navTab = viewName === 'favorite' ? 'collection' : viewName;
+  ['.header-nav-btn', '.app-bottom-nav-btn'].forEach(selector => {
+    document.querySelectorAll(selector).forEach(btn => {
+      const active = btn.dataset.tab === navTab;
+      btn.classList.toggle('active', active);
+      if (active) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
+    });
+  });
+  document.querySelectorAll('.collection-switch-btn').forEach(btn => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.tab === viewName));
   });
 
-  // モードごとに表示とアイコン・classを切り替える
-  document.body.classList.remove('deck-mode');
+  // モードごとに表示を切り替える（いったん全モードのclassを外す）
+  const modes = ['home-mode', 'search-mode', 'collection-mode', 'favorite-mode', 'market-mode', 'group-mode', 'deck-mode'];
+  document.body.classList.remove(...modes);
+
   if (viewName === 'deck') {
-    document.body.classList.remove('home-mode', 'search-mode', 'collection-mode', 'favorite-mode', 'market-mode');
     document.body.classList.add('deck-mode');
     window.TCGDeckUI?.openList();
     return;
   }
   if (viewName === 'search') {
-    document.body.classList.remove('home-mode', 'collection-mode', 'favorite-mode', 'market-mode');
     document.body.classList.add('search-mode');
-    
-    if (favoriteIcon) favoriteIcon.src = 'images/nav-favorite-active.svg';
-
   } else if (viewName === 'collection') {
     if (collectionView) {
       renderCollectionCards();
     }
-    document.body.classList.remove('home-mode', 'search-mode', 'favorite-mode', 'market-mode');
     document.body.classList.add('collection-mode');
-    
   } else if (viewName === 'favorite') {
     if (favoriteView) {
       renderFavoriteCards();
     }
-    document.body.classList.remove('home-mode', 'search-mode', 'collection-mode', 'market-mode');
     document.body.classList.add('favorite-mode');
-    if (favoriteIcon) favoriteIcon.src = 'images/nav-favorite-active.svg';
-
   } else if (viewName === 'market') {
+    // 相場はナビから外したが、画面と価格処理は残している
     if (marketView) {
       renderMarketRankings();
     }
-    document.body.classList.remove('home-mode', 'search-mode', 'collection-mode', 'favorite-mode');
     document.body.classList.add('market-mode');
-    if (marketIcon) marketIcon.src = 'images/nav-market-active.svg';
-
+  } else if (viewName === 'group') {
+    document.body.classList.add('group-mode');
   } else {
-    // ホームモード
-    document.body.classList.remove('search-mode', 'collection-mode', 'favorite-mode', 'market-mode');
     document.body.classList.add('home-mode');
-    
-    if (favoriteIcon) favoriteIcon.src = 'images/nav-favorite.svg';
-    if (marketIcon) marketIcon.src = 'images/nav-market.svg';
   }
 }
 
@@ -905,7 +890,6 @@ function setupNavigationAndSearch() {
   const searchInput = document.getElementById("search-input");
   const searchIcon = document.getElementById("search-trigger-icon");
   const logoHome = document.getElementById("logo-home");
-  const headerHomeBtn = document.getElementById("header-home-btn");
 
   if (searchInput) {
     let searchDebounceTimer = null;
@@ -957,6 +941,13 @@ function setupNavigationAndSearch() {
     });
   });
 
+  // グループタブ（準備中画面）
+  document.querySelectorAll('[data-tab="group"]').forEach(btn => {
+    btn.addEventListener("click", () => {
+      switchView('group');
+    });
+  });
+
   // ★ここに追加！相場タブがクリックされたときの処理
   document.querySelectorAll('[data-tab="market"]').forEach(btn => {
     btn.addEventListener("click", () => {
@@ -972,13 +963,15 @@ function setupNavigationAndSearch() {
     });
   }
 
-  if (headerHomeBtn) {
-    headerHomeBtn.addEventListener("click", () => {
+  // ホームボタン（PCヘッダー・スマホ下部ナビ共通）
+  document.querySelectorAll('[data-tab="home"]').forEach(btn => {
+    btn.addEventListener("click", () => {
       switchView('home');
+      if (!document.body.classList.contains('home-mode')) return;
       if (searchInput) searchInput.value = "";
       renderRankings();
     });
-  }
+  });
 
   window.addEventListener('scroll', () => {
     const searchView = document.getElementById('search-view');

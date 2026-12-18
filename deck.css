@@ -103,15 +103,6 @@ body.deck-editing .header-center { max-width: 350px; }
 #deck-dialog-text { white-space: pre-line; font-size: .9rem; line-height: 1.8; padding: 10px 0; }
 @media (max-width:1100px) { .deck-list-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }.deck-copies { grid-template-columns: repeat(6,minmax(0,1fr)); gap: 8px; } body.deck-editing .header-center { margin: 0 10px; } }
 @media (max-width:768px) {
-  body.deck-mode .app-header { height: auto; min-height: 60px; padding: 10px 14px; flex-wrap: wrap; gap: 8px; }
-  body.deck-mode .app-title { font-size: 1.05rem; white-space: nowrap; }
-  body.deck-mode .header-center { order: 3; flex-basis: 100%; max-width: none; margin: 0; }
-  body.deck-mode .header-right { order: 4; width: 100%; min-width: 0; gap: 8px; }
-  body.deck-mode .nav-buttons-group { flex: 1; justify-content: space-between; min-width: 0; }
-  body.deck-mode .header-nav-btn { margin-right: 0; }
-  body.deck-mode .header-nav-btn span { font-size: .58rem; }
-  body.deck-mode .nav-icon-img { width: 26px; height: 26px; }
-  body.deck-mode .user-icon { width: 26px; height: 26px; }
   .deck-header-save { margin: 0 0 0 auto; padding: 7px 10px; font-size: .8rem; }
   .deck-list-toolbar { padding: 18px 14px 4px; }.deck-list-toolbar h2 { font-size: 1.1rem; }.deck-primary { padding: 9px 11px; font-size: .8rem; }
   .deck-list-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding: 10px 12px 30px; }
@@ -219,8 +210,8 @@ body.deck-mode .header-right { margin-left: auto; }
   .deck-card-dialog { width: 73vw; }.deck-dialog-layout { gap: 16px; }
 }
 @media (max-width:768px) {
-  body.deck-mode .app-header { height: auto; padding: 10px 14px; }body.deck-mode .app-title { font-size: 23px; }
-  body.deck-mode .header-center { flex: 1 1 100%; max-width: none; margin: 0; }.deck-header-save { font-size: 14px; }
+  body.deck-mode .app-header { height: auto; padding: 8px 14px; }body.deck-mode .app-title { font-size: 23px; }
+  body.deck-mode .header-right { margin-left: 0; }.deck-header-save { font-size: 14px; }
   #deck-editor-view { height: auto; }.deck-workspace { height: auto; grid-template-columns: minmax(0,1fr); }
   .deck-adopted { height: auto; padding: 8px 12px 16px; }.deck-editor-toolbar { flex-wrap: wrap; gap: 8px; }.deck-name-label { max-width: none; }#deck-name,#deck-count { font-size: 15px; }.deck-sort-label { font-size: 13px; }
   .deck-copies { min-height: 230px; max-height: 55vh; flex: none; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px; }.deck-empty { min-height: 230px; }
@@ -263,8 +254,8 @@ body.deck-mode .header-right { margin-left: auto; }
 /* ===== Mobile editor: tabs switch between the deck and the card search ===== */
 @media (max-width:768px) {
   body.deck-editing .header-center { display: none; }
-  #deck-editor-view { padding-bottom: 64px; }
-  .deck-mobile-tabs { display: grid; grid-template-columns: 1fr 1fr; position: fixed; left: 0; right: 0; bottom: 0; z-index: 3000; background: #fff; border-top: 1px solid #d5d9de; padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); gap: 8px; box-shadow: 0 -2px 10px #0000000f; }
+  #deck-editor-view { padding-bottom: 56px; }
+  .deck-mobile-tabs { display: grid; grid-template-columns: 1fr 1fr; position: fixed; left: 0; right: 0; bottom: calc(65px + env(safe-area-inset-bottom)); z-index: 2995; background: #fff; border-top: 1px solid #d5d9de; padding: 6px 10px; gap: 8px; box-shadow: 0 -2px 10px #0000000f; }
   .deck-mobile-tabs button { border: 0; border-radius: 8px; padding: 10px 6px; font-size: 15px; font-weight: 700; background: #f1f5f9; color: #475569; }
   .deck-mobile-tabs button[aria-pressed="true"] { background: #9dccdf; color: #0f3443; }
   #deck-tab-count { font-variant-numeric: tabular-nums; }
@@ -284,7 +275,7 @@ body.deck-mode .header-right { margin-left: auto; }
   .deck-stat + .deck-stat { border-left: 0; padding-left: 0; }
   .deck-stat-curve { flex-basis: 100%; }
   .deck-curve { grid-template-columns: repeat(11, minmax(0, 1fr)); flex: 1; }
-  .deck-feedback { bottom: 76px; }
+  .deck-feedback { bottom: calc(132px + env(safe-area-inset-bottom)); }
   .deck-cover-fan { margin-left: 4px; }
 }
 

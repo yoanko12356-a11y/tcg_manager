@@ -173,7 +173,7 @@
     $('deck-tab-count').classList.toggle('is-over', state.excess > 0);
     renderStats();
     const grid = $('deck-copies'); grid.replaceChildren();
-    if (!draft.cards.length) grid.append(el('p', 'deck-empty', '右のカードをここにドラッグして追加'));
+    if (!draft.cards.length) grid.append(el('p', 'deck-empty', window.matchMedia?.('(max-width: 768px)').matches ? '「カードを探す」から＋でカードを追加' : '右のカードをここにドラッグして追加'));
     const heroShown = new Set();
     for (const copy of C.orderedCopies(draft)) {
       const card = resolved(copy.cardKey), tile = el('div', 'deck-copy'); tile.dataset.copyId = copy.id;
