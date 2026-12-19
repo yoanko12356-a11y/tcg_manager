@@ -28,6 +28,23 @@
     }
     return byNum;
   }
+  // Newer cards print the set without "DM" and with the rarity in between ("26RP2 U 35/77" for
+  // DM26RP2 35/77), so the set may be the short form and up to 3 rarity characters may sit between
+  // it and the number. Returns the matched length (0 = no match); an exact neighbour counts a bit more.
+  function setBefore(before, set) {
+    const forms = [set];
+    const short = set.replace(/^DM/, '');
+    if (short !== set && short.length >= 4 && /\d/.test(short) && /[A-Z]/.test(short)) forms.push(short);
+    let best = 0;
+    for (const form of forms) {
+      const at = before.lastIndexOf(form);
+      if (at < 0) continue;
+      const gap = before.slice(at + form.length);
+      if (gap.length > 3 || (gap && !/[A-Z]/.test(gap))) continue;
+      best = Math.max(best, form.length * 2 + (gap ? 0 : 1));
+    }
+    return best;
+  }
   // Returns { cards: [...] } — one card when the reading is certain, several when it is ambiguous, none otherwise.
   function match(index, text) {
     const lines = String(text || '').split(/\n+/).map(l => fold(clean(l))).filter(l => l.includes('/'));
@@ -38,7 +55,11 @@
           for (let b = 1; b <= 6 && i + b < line.length; b++) {
             const num = line.slice(i - a, i + b + 1), hits = index.get(num);
             if (!hits) continue;
-            for (const h of hits) if (line.includes(h.set + num)) found.set(h.card.name, { card: h.card, len: h.set.length + num.length });
+            const before = line.slice(0, i - a);
+            for (const h of hits) {
+              const len = setBefore(before, h.set);
+              if (len && (!found.has(h.card.name) || found.get(h.card.name).len < len + num.length)) found.set(h.card.name, { card: h.card, len: len + num.length });
+            }
           }
         }
       }
@@ -57,7 +78,7 @@
   const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
   const $ = id => document.getElementById(id);
   let index = null, worker = null, workerPromise = null, stream = null, running = false;
-  let lastSeen = '', streak = 0, lastAdded = { name: '', at: 0, cleared: true }, history = [];
+  let recent = [], lastAdded = { name: '', at: 0, cleared: true }, history = [];
 
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function loadScript(src) {
@@ -93,9 +114,10 @@
     const video = el('video', 'scan-video'); video.id = 'scan-video'; video.playsInline = true; video.muted = true; video.setAttribute('playsinline', '');
     const top = el('div', 'scan-top');
     const close = el('button', 'scan-close', '×'); close.type = 'button'; close.setAttribute('aria-label', '閉じる'); close.addEventListener('click', stop);
-    top.append(el('strong', '', 'カメラで登録'), close);
+    const zoomBtn = el('button', 'scan-zoom'); zoomBtn.id = 'scan-zoom'; zoomBtn.type = 'button'; zoomBtn.hidden = true;
+    top.append(el('strong', '', 'カメラで登録'), zoomBtn, close);
     const frame = el('div', 'scan-frame'); frame.id = 'scan-frame';
-    const help = el('p', 'scan-help', 'カード右下の型番（例：DM24-RP1 12/77）を枠に合わせてください。読めたら自動でコレクションに1枚追加します。');
+    const help = el('p', 'scan-help', 'カード右下の番号（例：26RP2 U 35/77）を枠に入れてください。ピントが合う距離で大丈夫です。読めたら自動でコレクションに1枚追加します。');
     const status = el('p', 'scan-status'); status.id = 'scan-status';
     const result = el('div', 'scan-result'); result.id = 'scan-result';
     const log = el('div', 'scan-log'); log.id = 'scan-log';
@@ -110,17 +132,18 @@
     const box = overlay();
     box.hidden = false; document.body.classList.add('scan-open');
     history = []; drawLog(); $('scan-result').replaceChildren();
-    lastSeen = ''; streak = 0; lastAdded = { name: '', at: 0, cleared: true };
+    recent = []; lastAdded = { name: '', at: 0, cleared: true };
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setStatus('この端末・ブラウザではカメラを使えません。', true); return; }
     if (!ensureIndex()) { setStatus('カードデータを読み込み中です。少し待ってから開き直してください。', true); return; }
     setStatus('カメラを起動しています…');
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
     } catch (e) {
       setStatus(e && e.name === 'NotAllowedError' ? 'カメラの使用が許可されていません。ブラウザの設定でこのサイトのカメラを許可してください。' : 'カメラを起動できませんでした。', true);
       return;
     }
     if (box.hidden) { stopStream(); return; }
+    setupZoom();
     const video = $('scan-video'); video.srcObject = stream;
     try { await video.play(); } catch (e) { /* autoplay may need the tap that opened this screen; it already happened */ }
     setStatus('読み取りの準備をしています（初回は数秒かかります）…');
@@ -128,6 +151,23 @@
     if (box.hidden) return;
     setStatus('型番を枠に合わせてください');
     running = true; loop();
+  }
+  // Phones focus badly up close, so where the browser offers camera zoom, start at 2x: the card can
+  // then be held farther away (in focus) and the number still looks big enough to read.
+  function setupZoom() {
+    const btn = $('scan-zoom'); btn.hidden = true;
+    const track = stream && stream.getVideoTracks()[0];
+    const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+    if (!caps.zoom || !(caps.zoom.max > 1)) return;
+    const levels = [1, 2, 3].filter(z => z >= (caps.zoom.min || 1) && z <= caps.zoom.max);
+    if (levels.length < 2) return;
+    let level = levels.includes(2) ? 2 : levels[1];
+    const apply = () => {
+      track.applyConstraints({ advanced: [{ zoom: level }] }).catch(() => {});
+      btn.textContent = `ズーム ${level}倍`;
+    };
+    btn.onclick = () => { level = levels[(levels.indexOf(level) + 1) % levels.length]; apply(); };
+    btn.hidden = false; apply();
   }
   function stopStream() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
   function stop() {
@@ -139,7 +179,10 @@
   }
 
   // Crops the part of the video under the on-screen frame, enlarged and in gray, for the text reader.
-  function grab() {
+  // Frames alternate between two ways of reading, since small text comes out better one way or the other.
+  const PASSES = [{ width: 1000, psm: '6' }, { width: 1800, psm: '11' }];
+  let pass = 0;
+  function grab(target) {
     const video = $('scan-video'), frame = $('scan-frame');
     const vw = video.videoWidth, vh = video.videoHeight;
     if (!vw || !vh) return null;
@@ -148,7 +191,7 @@
     const ox = (vr.width - vw * scale) / 2, oy = (vr.height - vh * scale) / 2;
     const sx = (fr.left - vr.left - ox) / scale, sy = (fr.top - vr.top - oy) / scale;
     const sw = fr.width / scale, sh = fr.height / scale;
-    const zoom = Math.min(3, Math.max(1, 900 / sw));
+    const zoom = Math.min(4, Math.max(1, target / sw));
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(sw * zoom); canvas.height = Math.round(sh * zoom);
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -160,29 +203,30 @@
     while (running) {
       const started = Date.now();
       try {
-        const canvas = grab();
-        if (canvas) { const { data } = await worker.recognize(canvas); handle(data.text); }
+        const p = PASSES[pass++ % PASSES.length];
+        const canvas = grab(p.width);
+        if (canvas) {
+          await worker.setParameters({ tessedit_pageseg_mode: p.psm });
+          const { data } = await worker.recognize(canvas); handle(data.text);
+        }
       } catch (e) { /* skip this frame */ }
       const wait = Math.max(120, 450 - (Date.now() - started));
       await new Promise(r => setTimeout(r, wait));
     }
   }
 
-  // Two readings in a row must agree before a card is added; the same card is added again only
-  // after it has left the frame (so holding one card still does not keep adding it).
+  // A card is added once it has been read in 2 of the last 3 frames; the same card is added again
+  // only after 3 frames in a row without it (it left the frame), so holding one card still adds it once.
   function handle(text) {
     const { cards } = match(ensureIndex(), text);
-    if (cards.length !== 1) {
-      streak = 0; lastSeen = '';
-      if (!cards.length) { lastAdded.cleared = true; return; }
-      showChoices(cards); return;
-    }
-    const card = cards[0];
-    streak = card.name === lastSeen ? streak + 1 : 1; lastSeen = card.name;
-    if (streak < 2) return;
-    if (card.name === lastAdded.name && (!lastAdded.cleared || Date.now() - lastAdded.at < 1500)) return;
-    add(card, 1);
-    lastAdded = { name: card.name, at: Date.now(), cleared: false };
+    const name = cards.length === 1 ? cards[0].name : '';
+    recent.push(name); if (recent.length > 3) recent.shift();
+    if (lastAdded.name && !lastAdded.cleared && recent.length === 3 && recent.every(n => n !== lastAdded.name)) lastAdded.cleared = true;
+    if (cards.length > 1) { showChoices(cards); return; }
+    if (!name || recent.filter(n => n === name).length < 2) return;
+    if (name === lastAdded.name && (!lastAdded.cleared || Date.now() - lastAdded.at < 1500)) return;
+    add(cards[0], 1);
+    lastAdded = { name, at: Date.now(), cleared: false };
   }
   function collection() {
     return typeof userCollection !== 'undefined' && typeof saveCollection === 'function' ? userCollection : null;
@@ -239,7 +283,7 @@
     log.append(el('span', 'scan-log-title', `この画面で追加：${history.length}枚`));
   }
 
-  window.TCGScanner = { open: start, close: stop, _handle: handle, _ocr: async canvas => (await getWorker()).recognize(canvas) };
+  window.TCGScanner = { open: start, close: stop, _handle: handle, _ocr: async (canvas, psm) => { const w = await getWorker(); if (psm) await w.setParameters({ tessedit_pageseg_mode: psm }); return w.recognize(canvas); } };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('scan-overlay') && !$('scan-overlay').hidden) stop(); });
   function bind() { $('scan-open')?.addEventListener('click', start); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
