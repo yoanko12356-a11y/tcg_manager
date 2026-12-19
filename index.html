@@ -738,6 +738,10 @@
           <section id="deck-stats" class="deck-stats" aria-label="デッキ分析"></section>
           <p id="deck-rule-warning" class="deck-rule-note">40枚未満・超過でも下書き保存できます。殿堂・同名制限・カード固有ルールは未判定です。</p>
           <div id="deck-copies" class="deck-copies" aria-label="デッキのカード一覧"></div>
+          <section id="deck-search-shelf" class="deck-search-shelf" aria-label="カード検索">
+            <button id="deck-search-shelf-toggle" class="deck-candidates-toggle" type="button" aria-expanded="false" aria-controls="deck-search-shelf-body">カード検索<span class="deck-shelf-hint">長押しでデッキへドラッグ</span><span class="deck-candidates-caret" aria-hidden="true"></span></button>
+            <div id="deck-search-shelf-body" class="deck-search-shelf-body" hidden></div>
+          </section>
           <section id="deck-candidates" class="deck-candidates" aria-label="採用候補">
             <button id="deck-candidates-toggle" class="deck-candidates-toggle" type="button" aria-expanded="false" aria-controls="deck-candidates-list">採用候補 <span id="deck-candidates-count" class="deck-candidates-count">0</span><span class="deck-candidates-caret" aria-hidden="true"></span></button>
             <div id="deck-candidates-list" class="deck-candidates-list" hidden></div>
@@ -748,7 +752,9 @@
           <div class="deck-query-row"><label class="deck-query-label"><span class="deck-sr-only">デッキに追加するカードを検索</span><input id="deck-query" placeholder="カード名、型番、種族で検索…" autocomplete="off"></label><button id="deck-options-toggle" class="deck-options-toggle" aria-expanded="false" aria-controls="deck-filter-options" aria-label="詳細条件"><img src="images/filter-toggle-btn.svg" alt=""></button></div>
           <div id="deck-civ-filters" class="deck-civ-filters" aria-label="文明フィルター"></div>
           <div id="deck-filter-options" class="deck-filter-options" hidden>
-            <label>追加キーワード<input id="deck-extra-query" placeholder="能力テキストなど"></label>
+            <div class="deck-sub-head"><span>追加キーワード</span><button id="deck-sub-add" class="deck-sub-add" type="button" aria-label="キーワードの枠を追加" title="枠を追加">＋</button></div>
+            <p class="deck-sub-note">枠どうしは「または」、1つの枠の中のスペース区切りは「かつ」で探します。</p>
+            <div id="deck-sub-rows" class="deck-sub-rows"></div>
             <div class="deck-range"><span>コスト</span><input id="deck-cost-min" type="number" min="0" aria-label="コスト下限" placeholder="下限"><span>〜</span><input id="deck-cost-max" type="number" min="0" aria-label="コスト上限" placeholder="上限"></div>
             <div class="deck-range"><span>パワー</span><input id="deck-power-min" type="number" min="0" aria-label="パワー下限" placeholder="下限"><span>〜</span><input id="deck-power-max" type="number" min="0" aria-label="パワー上限" placeholder="上限"></div>
             <label>文明の条件<select id="deck-civ-match"><option value="or">いずれか含む</option><option value="and">すべて含む</option></select></label>

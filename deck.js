@@ -269,6 +269,87 @@
       e.dataTransfer.effectAllowed = data.kind === 'deck' ? 'move' : 'copy';
     });
     node.addEventListener('dragend', clearDrag);
+    touchDraggable(node, data);
+  }
+  // Phones do not drag with HTML5 drag-and-drop, so a long press (about 0.35s) starts a finger drag.
+  // Moving the finger before that scrolls the page as usual.
+  let touchDrag = null;
+  function touchDraggable(node, data) {
+    let timer = null, start = null;
+    const cancelTimer = () => { if (timer) { clearTimeout(timer); timer = null; } };
+    node.addEventListener('touchstart', e => {
+      if (e.touches.length !== 1 || touchDrag) return;
+      start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      timer = setTimeout(() => { timer = null; beginTouchDrag(node, data, start); }, 350);
+    }, { passive: true });
+    node.addEventListener('touchmove', e => {
+      const t = e.touches[0];
+      if (touchDrag) { e.preventDefault(); moveTouchDrag(t.clientX, t.clientY); return; }
+      if (timer && Math.hypot(t.clientX - start.x, t.clientY - start.y) > 8) cancelTimer();
+    }, { passive: false });
+    const end = e => { cancelTimer(); if (touchDrag) { e.preventDefault(); finishTouchDrag(e.type === 'touchend'); } };
+    node.addEventListener('touchend', end);
+    node.addEventListener('touchcancel', end);
+    node.addEventListener('contextmenu', e => { if (timer || touchDrag) e.preventDefault(); });
+  }
+  function beginTouchDrag(node, data, at) {
+    if (!draft) return;
+    activeDrag = { ...data, deckId: draft.id };
+    const source = node.querySelector('img'), ghost = source ? source.cloneNode(false) : el('span', '', node.textContent);
+    ghost.className = 'deck-touch-ghost';
+    document.body.append(ghost);
+    touchDrag = { ghost, x: at.x, y: at.y, zone: null, frame: 0 };
+    document.body.classList.add('deck-touch-dragging');
+    navigator.vibrate?.(15);
+    moveTouchDrag(at.x, at.y);
+    const scroll = () => {
+      if (!touchDrag) return;
+      const edge = touchDrag.y < 90 ? -12 : touchDrag.y > window.innerHeight - 160 ? 12 : 0;
+      if (edge) { window.scrollBy(0, edge); markZone(); }
+      touchDrag.frame = requestAnimationFrame(scroll);
+    };
+    touchDrag.frame = requestAnimationFrame(scroll);
+  }
+  function zoneAt(x, y) {
+    const target = document.elementFromPoint(x, y), kind = activeDrag?.kind;
+    if (!target) return null;
+    if ((kind === 'catalog' || kind === 'candidate') && $('deck-copies').contains(target)) return 'deck';
+    if (kind === 'catalog' && $('deck-candidates').contains(target)) return 'candidates';
+    if (kind === 'deck' && ($('deck-catalog').contains(target) || $('deck-search-shelf').contains(target))) return 'catalog';
+    return null;
+  }
+  function markZone() {
+    const zone = touchDrag.zone = zoneAt(touchDrag.x, touchDrag.y);
+    $('deck-copies').classList.toggle('is-drag-over', zone === 'deck');
+    $('deck-candidates').classList.toggle('is-drag-over', zone === 'candidates');
+    $('deck-catalog').classList.toggle('is-remove-over', zone === 'catalog');
+  }
+  function moveTouchDrag(x, y) {
+    touchDrag.x = x; touchDrag.y = y;
+    touchDrag.ghost.style.transform = `translate(${x - 34}px, ${y - 48}px)`;
+    markZone();
+  }
+  function finishTouchDrag(drop) {
+    const { ghost, zone, frame } = touchDrag, data = activeDrag;
+    cancelAnimationFrame(frame); ghost.remove(); touchDrag = null;
+    document.body.classList.remove('deck-touch-dragging');
+    clearDrag();
+    if (!drop || !data) return;
+    if (zone === 'deck') addToDeck(data); else if (zone === 'candidates') addToCandidates(data); else if (zone === 'catalog') removeFromDeck(data);
+  }
+  function addToDeck(data) {
+    const card = data?.kind === 'catalog' ? catalog.get(data.key) : data?.kind === 'candidate' && draft ? resolved(data.key) : null;
+    if (card && draft) { C.add(draft, card); renderEditor(); feedback(C.title(card) + 'を1枚追加しました。'); }
+  }
+  function addToCandidates(data) {
+    const card = data?.kind === 'catalog' ? catalog.get(data.key) : null;
+    if (!card || !draft) return;
+    if (C.isCandidate(draft, data.key)) { feedback(C.title(card) + 'はすでに採用候補です。'); return; }
+    C.toggleCandidate(draft, card); setCandidatesOpen(true); renderEditor(); feedback(C.title(card) + 'を採用候補に追加しました。');
+  }
+  function removeFromDeck(data) {
+    const copy = data?.kind === 'deck' ? draft?.cards.find(c => c.id === data.copyId) : null;
+    if (copy) { const name = C.title(resolved(copy.cardKey)); C.remove(draft, copy.id); renderEditor(); feedback(name + 'を1枚外しました。'); }
   }
   function dragData(e) {
     if (!draft) return null;
@@ -430,12 +511,43 @@
     $('deck-workspace').setAttribute('data-pane', pane);
     $('deck-tab-adopted').setAttribute('aria-pressed', String(pane === 'adopted'));
     $('deck-tab-catalog').setAttribute('aria-pressed', String(pane === 'catalog'));
+    placeCatalog();
     if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+  }
+  // On phones the デッキ tab also holds the card search, in a fold-out shelf above 採用候補,
+  // so cards can be dragged into the deck without switching tabs. The カードを探す tab still shows it full screen.
+  const phoneQuery = window.matchMedia?.('(max-width: 768px)');
+  function placeCatalog() {
+    if (!phoneQuery) return;
+    const cat = $('deck-catalog'), body = $('deck-search-shelf-body'), ws = $('deck-workspace');
+    const target = phoneQuery.matches && ws.dataset.pane !== 'catalog' ? body : ws;
+    if (cat.parentElement !== target) target.append(cat);
+  }
+  function setShelfOpen(open) {
+    $('deck-search-shelf-toggle').setAttribute('aria-expanded', String(open));
+    $('deck-search-shelf-body').hidden = !open;
+    $('deck-search-shelf').classList.toggle('is-open', open);
+  }
+  // Extra keyword boxes, same rules as the search screen: boxes are OR, words inside a box are AND.
+  function addSubRow(focus) {
+    const row = el('div', 'deck-sub-row'), type = el('select', 'deck-sub-type');
+    [['all', 'すべて'], ['name', '名前'], ['text', 'テキスト'], ['race', '種族']].forEach(([value, text]) => { const o = el('option', '', text); o.value = value; type.append(o); });
+    type.setAttribute('aria-label', '探す対象');
+    const input = el('input', 'deck-sub-input'); input.placeholder = '追加キーワード'; input.autocomplete = 'off'; input.setAttribute('aria-label', '追加キーワード');
+    const remove = button('✕', 'deck-sub-remove', () => {
+      if ($('deck-sub-rows').querySelectorAll('.deck-sub-row').length > 1) row.remove(); else input.value = '';
+      requestSearch();
+    }, 'この枠を削除');
+    type.addEventListener('change', requestSearch); input.addEventListener('input', requestSearch);
+    row.append(type, input, remove); $('deck-sub-rows').append(row);
+    if (focus) input.focus();
   }
   function filters() {
     const number = id => $('deck-' + id).value === '' ? NaN : parseInt($('deck-' + id).value, 10);
     const keywords = s => s.trim().split(/\s+/).map(normalizeQuery).filter(Boolean);
-    return { normalizedKeywords: keywords($('deck-query').value), subQueryKeywords: keywords($('deck-extra-query').value),
+    const slideConditions = [...$('deck-sub-rows').querySelectorAll('.deck-sub-row')].map(row => ({
+      type: row.querySelector('.deck-sub-type').value || 'all', keywords: keywords(row.querySelector('.deck-sub-input').value) })).filter(c => c.keywords.length);
+    return { normalizedKeywords: keywords($('deck-query').value), slideConditions,
       selectedCivs: [...$('deck-civ-filters').querySelectorAll('[aria-pressed="true"]')].map(b => b.dataset.civ),
       matchMode: $('deck-civ-match').value, costMin: number('cost-min'), costMax: number('cost-max'), powerMin: number('power-min'), powerMax: number('power-max') };
   }
@@ -490,10 +602,15 @@
     $('deck-name').addEventListener('input', () => { draft.name = $('deck-name').value; updateSaveState(); });
     $('deck-sort').addEventListener('change', () => { draft.sort = $('deck-sort').value; renderEditor(); });
     $('deck-options-toggle').addEventListener('click', () => { const open = $('deck-filter-options').hidden; $('deck-filter-options').hidden = !open; $('deck-options-toggle').setAttribute('aria-expanded', String(open)); });
-    ['query','extra-query','cost-min','cost-max','power-min','power-max'].forEach(name => $('deck-'+name).addEventListener('input', () => { if (name === 'query') $('search-input').value = $('deck-query').value; requestSearch(); }));
+    addSubRow(false);
+    $('deck-sub-add').addEventListener('click', () => addSubRow(true));
+    $('deck-search-shelf-toggle').addEventListener('click', () => setShelfOpen($('deck-search-shelf-toggle').getAttribute('aria-expanded') !== 'true'));
+    phoneQuery?.addEventListener?.('change', placeCatalog);
+    ['query','cost-min','cost-max','power-min','power-max'].forEach(name => $('deck-'+name).addEventListener('input', () => { if (name === 'query') $('search-input').value = $('deck-query').value; requestSearch(); }));
     ['civ-match','unique'].forEach(name => $('deck-'+name).addEventListener('change', requestSearch));
     $('deck-reset-filters').addEventListener('click', () => {
-      ['query','extra-query','cost-min','cost-max','power-min','power-max'].forEach(name => $('deck-'+name).value = '');
+      ['query','cost-min','cost-max','power-min','power-max'].forEach(name => $('deck-'+name).value = '');
+      $('deck-sub-rows').replaceChildren(); addSubRow(false);
       $('search-input').value = ''; $('deck-unique').checked = false; $('deck-civ-match').value = 'or';
       $('deck-civ-filters').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed','false'));
       limit = 60; renderSearch();
@@ -527,11 +644,8 @@
     shelf.addEventListener('dragleave', e => { if (!shelf.contains(e.relatedTarget)) shelf.classList.remove('is-drag-over'); });
     shelf.addEventListener('drop', e => {
       e.preventDefault(); e.stopPropagation();
-      const data = dragData(e), card = data?.kind === 'catalog' ? catalog.get(data.key) : null;
-      clearDrag();
-      if (!card || !draft) return;
-      if (C.isCandidate(draft, data.key)) { feedback(C.title(card) + 'はすでに採用候補です。'); return; }
-      C.toggleCandidate(draft, card); setCandidatesOpen(true); renderEditor(); feedback(C.title(card) + 'を採用候補に追加しました。');
+      const data = dragData(e);
+      clearDrag(); addToCandidates(data);
     });
     const grid = $('deck-copies'), catalogPane = $('deck-catalog');
     grid.addEventListener('dragover', e => {
@@ -541,9 +655,7 @@
     grid.addEventListener('drop', e => {
       e.preventDefault(); e.stopPropagation();
       const data = dragData(e);
-      const card = data?.kind === 'catalog' ? catalog.get(data.key) : data?.kind === 'candidate' && draft ? resolved(data.key) : null;
-      clearDrag();
-      if (card && draft) { C.add(draft, card); renderEditor(); feedback(C.title(card) + 'を1枚追加しました。'); }
+      clearDrag(); addToDeck(data);
     });
     catalogPane.addEventListener('dragover', e => {
       if (activeDrag?.kind === 'deck') { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; catalogPane.classList.add('is-remove-over'); }
@@ -552,9 +664,7 @@
     catalogPane.addEventListener('drop', e => {
       e.preventDefault(); e.stopPropagation();
       const data = dragData(e);
-      const copy = data?.kind === 'deck' ? draft?.cards.find(c => c.id === data.copyId) : null;
-      clearDrag();
-      if (copy) { const name = C.title(resolved(copy.cardKey)); C.remove(draft, copy.id); renderEditor(); feedback(name + 'を1枚外しました。'); }
+      clearDrag(); removeFromDeck(data);
     });
     document.addEventListener('tcg:cards-loaded', indexCatalog);
     window.addEventListener('beforeunload', e => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
