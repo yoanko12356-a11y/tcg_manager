@@ -121,7 +121,7 @@ body.deck-mode .header-center { flex: 0 1 340px; max-width: 340px; margin: 0 16p
 body.deck-mode .search-box { border-radius: 9px; }
 body.deck-mode .header-right { margin-left: auto; }
 /* Same light blue as the active deck icon, with dark ink for legibility (about 8:1). */
-.deck-header-save { font-size: 19px; font-weight: 700; padding: 5px 14px; color: #0f3443; background: #9dccdf; box-shadow: inset 0 -2px 0 #0f344322; transition: background .15s; }
+.deck-header-save { font-size: 19px; font-weight: 700; padding: 5px 14px; color: #0f3443; background: #9dccdf; box-shadow: none; transition: background .15s; }
 .deck-header-save:hover { background: #b6dceb; }
 .deck-header-save:active { background: #86bed4; }
 #deck-editor-view { height: calc(100dvh - 68px); }
