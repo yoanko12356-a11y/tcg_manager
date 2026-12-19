@@ -7,6 +7,9 @@
   'use strict';
   const STATE_KEY = 'tcg_sync_v1';
   const BACKUP_KEY = 'tcg_backup_v1';
+  // When another account logs in on this device, the previous account's local copy is kept here
+  // (with its sync state, so changes not yet uploaded are not lost) and restored when it logs in again.
+  const ACCOUNT_COPY_PREFIX = 'tcg_account_copy_v1:';
   const KEYS = { decks: 'tcg_decks_v1', collection: 'tcg_collection', favorite: 'tcg_favorite' };
   const S = window.TCGSyncCore, D = window.TCGDeckCore;
   let user = null, running = null, again = false, timer = null;
@@ -35,6 +38,37 @@
     const out = {};
     for (const [name, key] of Object.entries(KEYS)) { try { out[name] = localStorage.getItem(key); } catch (e) { out[name] = null; } }
     return out;
+  }
+
+  function emit(changed) { document.dispatchEvent(new CustomEvent('tcg:data-synced', { detail: changed })); }
+  function writeRaw(data) {
+    for (const [name, key] of Object.entries(KEYS)) {
+      if (data && data[name] != null) localStorage.setItem(key, data[name]); else localStorage.removeItem(key);
+    }
+  }
+  // The data on this device belongs to the account it was last synced with (state.userId).
+  // Data made before any login (no state) is merged into the first account that logs in.
+  // Logging in with a different account swaps the device copy instead of merging it.
+  function switchAccount(uid) {
+    const prev = readJson(STATE_KEY, null);
+    const owner = prev && prev.version === 1 ? prev.userId : null;
+    if (!owner || owner === uid) return;
+    const keep = JSON.stringify({ savedAt: new Date().toISOString(), state: prev, data: rawLocal() });
+    try { localStorage.setItem(ACCOUNT_COPY_PREFIX + owner, keep); }
+    catch (e) { throw new Error('端末の保存容量が足りないため、アカウントを切り替えられません。前のアカウントでログインし直すと元に戻ります。'); }
+    const mine = readJson(ACCOUNT_COPY_PREFIX + uid, null);
+    if (mine && mine.state && mine.state.userId === uid) {
+      writeRaw(mine.data);
+      saveState(mine.state);
+    } else {
+      writeRaw({ decks: JSON.stringify({ schemaVersion: 1, decks: [] }), collection: '{}', favorite: '{}' });
+      const fresh = S.emptyState(uid);
+      fresh.merged = false;
+      fresh.fromSwitch = true;   // nothing local to merge or back up: just load this account's cloud data
+      saveState(fresh);
+    }
+    localStorage.removeItem(ACCOUNT_COPY_PREFIX + uid);
+    emit({ decks: true, collection: true, favorite: true });
   }
 
   function backup() {
@@ -72,9 +106,10 @@
   async function runOnce() {
     const sb = await window.TCGCloud.client();
     const uid = user.id;
+    switchAccount(uid);
     let state = loadState(uid);
     const firstTime = !state.merged;
-    if (firstTime && !readJson(BACKUP_KEY, null)) backup();
+    if (firstTime && !state.fromSwitch && !readJson(BACKUP_KEY, null)) backup();
     const before = rawLocal(), local = readLocal();
     state = S.scan(state, local, Date.now());
     saveState(state);
@@ -92,7 +127,7 @@
     for (const kind of S.LISTS) if (result[kind]) { localStorage.setItem(KEYS[kind], JSON.stringify(result[kind])); changed[kind] = true; }
     // Until the upload succeeds, remember those rows as still unsent so nothing is lost if it fails.
     saveState(S.markUnsent(result.state, result));
-    if (Object.keys(changed).length) document.dispatchEvent(new CustomEvent('tcg:data-synced', { detail: changed }));
+    if (Object.keys(changed).length) emit(changed);
 
     if (result.deckRows.length) {
       const { error } = await sb.from('user_decks').upsert(result.deckRows.map(r => Object.assign({ user_id: uid }, r)), { onConflict: 'user_id,deck_id' });
