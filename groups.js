@@ -7,10 +7,11 @@
   const PERMS = [
     ['rename', 'グループ名の変更'],
     ['invite', '招待の作り直し'],
-    ['remove', 'メンバーを外す']
+    ['remove', 'メンバーを外す'],
+    ['delete_messages', 'メッセージの削除']
   ];
   const $ = id => document.getElementById(id);
-  let user = null, authKnown = false, groups = [], currentId = null, loading = false, loadError = '';
+  let user = null, authKnown = false, groups = [], currentId = null, loading = false, loadError = '', tab = 'chat';
 
   // ---------- small DOM helpers ----------
   function el(tag, cls, text) {
@@ -89,6 +90,7 @@
       return;
     }
     const current = groups.find(g => g.id === currentId);
+    if (!current) window.TCGChat?.close();
     root.append(current ? detail(current) : list());
   }
   function placeholder(text) {
@@ -114,7 +116,9 @@
     const grid = el('div', 'group-list');
     for (const g of groups) {
       const active = g.members.filter(m => !m.left_at);
-      const card = btn('', 'group-card', () => { currentId = g.id; render(); window.scrollTo(0, 0); });
+      const card = btn('', 'group-card', () => { currentId = g.id; tab = 'chat'; render(); window.scrollTo(0, 0); });
+      const unread = window.TCGChat?.unreadFor(g.id) || 0;
+      if (unread) card.append(el('span', 'group-unread', unread > 99 ? '99+' : String(unread)));
       const faces = el('div', 'group-card-faces');
       active.slice(0, 4).forEach(m => faces.append(avatar(m.avatar_url, m.display_name)));
       const text = el('div', 'group-card-text');
@@ -137,10 +141,22 @@
     wrap.append(head);
     if (loadError) wrap.append(el('p', 'group-error', loadError));
 
-    // Chat comes next; keep its place visible.
-    const chat = el('div', 'group-section group-soon');
-    chat.append(el('h3', '', 'チャット'), el('p', 'group-note', 'チャットは次の段階で追加します。'));
-    wrap.append(chat);
+    // Tabs: チャット / メンバー・招待
+    const tabs = el('div', 'group-tabs'); tabs.setAttribute('role', 'tablist');
+    [['chat', 'チャット'], ['members', `メンバー・招待（${g.members.filter(m => !m.left_at).length}）`]].forEach(([key, label]) => {
+      const t = btn(label, 'group-tab', () => { if (tab !== key) { tab = key; render(); } });
+      t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', String(tab === key));
+      tabs.append(t);
+    });
+    wrap.append(tabs);
+    if (tab === 'chat') {
+      const box = el('div', 'group-chat');
+      wrap.append(box);
+      wrap.classList.add('group-page-chat');
+      if (window.TCGChat) window.TCGChat.mount(box, g, { can: perm => can(g, perm) });
+      else box.append(el('p', 'group-note', 'チャットを読み込めませんでした。ページを再読み込みしてください。'));
+      return wrap;
+    }
 
     // Invite
     const invite = el('div', 'group-section');
@@ -371,6 +387,7 @@
     if (user) openJoin(code);
   }
 
+  window.TCGChat?.onUnread(() => { if (!currentId && document.body.contains($('group-root'))) render(); });
   document.addEventListener('tcg:auth', e => {
     const next = e.detail && e.detail.user;
     const changed = (next && next.id) !== (user && user.id) || !authKnown;
