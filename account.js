@@ -56,6 +56,9 @@
       google.disabled = busy;
       body.append(lead, google, msg);
     }
+    const links = document.createElement('p'); links.className = 'account-links';
+    links.innerHTML = '<a href="privacy.html">プライバシーポリシー</a><a href="terms.html">利用規約</a>';
+    body.append(links);
   }
 
   async function loginGoogle() {

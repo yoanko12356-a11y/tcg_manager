@@ -1803,3 +1803,5 @@ body.prices-off .card-price-info { display: none; }
 .account-message { min-height: 1.2em; margin-top: 12px; font-size: .84rem; color: #1d6f91; }
 .account-message.is-error { color: #b42318; }
 .account-google:focus-visible, .account-secondary:focus-visible, .account-close:focus-visible { outline: 3px solid #3b82f6; outline-offset: 2px; }
+.account-links { display: flex; gap: 16px; justify-content: center; margin-top: 10px; font-size: .8rem; }
+.account-links a { color: #64748b; }
