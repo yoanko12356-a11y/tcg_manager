@@ -1900,3 +1900,11 @@ body.prices-off .card-price-info { display: none; }
 @media (max-width: 768px) and (pointer: coarse) {
   input, select, textarea { font-size: 16px !important; }
 }
+
+/* スマホ：文明アイコンを8個1列にして、左右の端を画面の余白にそろえる */
+@media (max-width: 768px) {
+  .civ-filter-bar { padding: 12px 14px; }
+  .civ-filter-buttons { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; width: 100%; }
+  .civ-filter-buttons .civ-btn { width: auto; height: 40px; padding: 5px; border-radius: 6px; }
+  .civ-filter-buttons > :not(.civ-btn) { grid-column: 1 / -1; margin-left: 0; }
+}

@@ -108,7 +108,7 @@ body.deck-editing .header-center { max-width: 350px; }
   .deck-list-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding: 10px 12px 30px; }
   .deck-cover-fan { height: 160px; }.deck-cover-fan .deck-cover-icon { width: 42px; height: 42px; }.deck-list-item { padding-left: 0; padding-right: 0; }.deck-list-name { font-size: .85rem; }.deck-list-meta { font-size: .68rem; }
   .deck-local-note { margin: 8px 14px; }.deck-workspace { grid-template-columns: minmax(0,1fr); }.deck-adopted { padding: 10px 12px 20px; }.deck-editor-toolbar { gap: 8px; }.deck-name-label { max-width: none; min-width: 140px; }.deck-sort-label { font-size: .76rem; }.deck-status-row { font-size: .72rem; }.deck-rule-note { font-size: .68rem; }
-  .deck-copies { grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px 7px; }.deck-empty { padding: 35px 15px; font-size: .85rem; }
+  .deck-copies { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px 7px; }.deck-empty { padding: 35px 15px; font-size: .85rem; }
   .deck-catalog { position: static; max-height: none; border-left: 0; border-top: 1px solid #ccc; padding: 16px 14px 40px; }.deck-civ-btn { width: 38px; height: 35px; border-radius: 6px; }.deck-civ-filters { gap: 5px; }.deck-search-results { gap: 16px; }.deck-search-meta { font-size: .7rem; }
   .deck-dialog-layout { grid-template-columns: minmax(0,1fr); gap: 18px; }.deck-dialog-media { max-width: 230px; margin: auto; } #deck-dialog-image { max-height: 235px; }.deck-card-dialog { padding: 22px 18px; }.deck-dialog-info { min-width: 0; }
 }
@@ -211,7 +211,7 @@ body.deck-mode .header-right { margin-left: auto; }
   body.deck-mode .header-right { margin-left: 0; }.deck-header-save { font-size: 14px; }
   #deck-editor-view { height: auto; }.deck-workspace { height: auto; grid-template-columns: minmax(0,1fr); }
   .deck-adopted { height: auto; padding: 8px 12px 16px; }.deck-editor-toolbar { flex-wrap: wrap; gap: 8px; }.deck-name-label { max-width: none; }#deck-name,#deck-count { font-size: 15px; }.deck-sort-label { font-size: 13px; }
-  .deck-copies { min-height: 230px; max-height: 55vh; flex: none; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px; }.deck-empty { min-height: 230px; }
+  .deck-copies { min-height: 230px; max-height: 55vh; flex: none; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px 10px; }.deck-empty { min-height: 230px; }
   .deck-catalog { height: auto; max-height: none; padding: 12px; border-top: 1px solid #ccc; }.deck-search-results { max-height: 65vh; flex: none; gap: 12px 20px; }.deck-civ-btn { width: calc((100% - 28px)/8); height: 35px; }
   .deck-list-toolbar { padding: 12px 14px 0; }.deck-list-grid { padding: 14px 12px; gap: 20px 12px; }.deck-cover-fan { height: 170px; }.deck-cover-fan .deck-cover-icon { width: 45px; height: 45px; }
   .deck-card-dialog { width: 90vw; max-height: 85vh; margin: auto; overflow-y: auto; padding: 15px; }.deck-dialog-layout { grid-template-columns: minmax(0,1fr); }.deck-dialog-close { position: sticky; left: auto; float: right; top: 0; width: 32px; height: 32px; font-size: 32px; line-height: 28px; }.deck-dialog-media { max-width: 190px; }#deck-dialog-image { max-height: 210px; }.deck-dialog-heading { flex-wrap: wrap; gap: 6px; }.deck-dialog-info h2,#deck-dialog-code { font-size: 14px; }.deck-spec-table { font-size: 13px; }.deck-spec-table th,.deck-spec-table td { padding: 4px; }#deck-dialog-text { min-height: 150px; }
@@ -321,3 +321,51 @@ body.deck-mode .header-right { margin-left: auto; }
 .deck-leave-actions .deck-leave-save { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
 .deck-leave-actions .deck-leave-discard { color: #b42318; }
 .deck-leave-actions button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+
+/* ===== 追加キーワードの枠（検索画面と同じ：枠どうしは「または」、枠の中は「かつ」） ===== */
+.deck-sub-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
+.deck-sub-add { width: 28px; height: 28px; border-radius: 50%; border: 0; background: #3f87a6; color: #fff; font-size: 18px; font-weight: 700; line-height: 1; padding: 0; }
+.deck-sub-note { margin: 0 0 6px; color: #64748b; font-size: 11px; line-height: 1.4; }
+.deck-sub-rows { display: grid; gap: 6px; margin-bottom: 10px; }
+.deck-sub-row { display: grid; grid-template-columns: 92px minmax(0,1fr) 28px; gap: 6px; align-items: center; }
+.deck-filter-options .deck-sub-row select, .deck-filter-options .deck-sub-row input { margin-top: 0; }
+.deck-sub-remove { width: 28px; height: 28px; border: 0; background: none; color: #94a3b8; font-size: 15px; padding: 0; }
+
+/* ===== スマホ：デッキ画面の中のカード検索（採用候補の上） ===== */
+.deck-search-shelf { display: none; }
+.deck-shelf-hint { margin-left: auto; font-size: 11px; font-weight: 400; color: #94a3b8; }
+.deck-touch-ghost { position: fixed; left: 0; top: 0; width: 68px; aspect-ratio: 63/88; object-fit: contain; z-index: 5000; pointer-events: none; opacity: .9; border-radius: 4px; box-shadow: 0 6px 18px #0005; }
+body.deck-touch-dragging { -webkit-user-select: none; user-select: none; }
+.deck-search-add, .deck-candidate-open, .deck-copy { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+@media (max-width:768px) {
+  .deck-search-shelf { display: block; margin-top: 10px; border-top: 1px solid #d5d9de; background: #fff; }
+  .deck-search-shelf .deck-candidates-caret { margin-left: 8px; }
+  .deck-search-shelf.is-open .deck-candidates-caret::after { content: '▼'; }
+  .deck-workspace[data-pane="adopted"] .deck-search-shelf .deck-catalog { display: block; height: auto; padding: 4px 0 8px; border: 0; }
+  .deck-search-shelf .deck-search-results { display: flex; overflow-x: auto; max-height: none; gap: 10px; padding: 2px 2px 8px; scrollbar-width: thin; }
+  .deck-search-shelf .deck-search-card { flex: 0 0 84px; width: 84px; }
+  .deck-search-shelf .deck-search-meta > span:last-child { display: none; }
+  .deck-search-shelf .deck-step-btn { width: 30px; height: 30px; font-size: 19px; }
+  .deck-search-shelf .deck-search-more { margin-top: 4px; }
+}
+
+/* ===== カード詳細：左右の端と上下をそろえる ===== */
+.deck-dialog-info { display: flex; flex-direction: column; min-width: 0; }
+#deck-dialog-specs .deck-spec-table:last-child { margin-bottom: 14px; }
+@media (min-width:769px) {
+  .deck-dialog-layout { align-items: stretch; }
+  .deck-dialog-media { padding: 0; display: flex; flex-direction: column; align-items: center; }
+  .deck-dialog-controls { width: 100%; }
+  #deck-dialog-text { flex: 1; min-height: 160px; max-height: none; }
+  .deck-card-dialog { max-height: none; }
+}
+@media (max-width:768px) {
+  /* 右に浮いていた×ボタンが中身の幅を削っていたので、場所を取らないように重ねる */
+  .deck-dialog-close { float: none; display: block; margin: 0 0 -32px auto; }
+  .deck-dialog-media { margin: 0 auto; }
+  .deck-dialog-controls { justify-content: center; grid-template-columns: 75px auto; column-gap: 12px; }
+  .deck-dialog-heading { justify-content: space-between; }
+  .deck-dialog-heading h2 { flex: 1 1 100%; }
+  #deck-dialog-code { margin-left: 0; }
+  #deck-dialog-civ { margin-left: auto; }
+}
