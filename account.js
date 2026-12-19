@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
-  let user = null, busy = false;
+  let user = null, busy = false, stopPaint = null;
 
   function displayName(u) {
     const m = (u && u.user_metadata) || {};
@@ -29,6 +29,7 @@
 
   function renderDialog(message = '', isError = false) {
     const body = $('account-body'); if (!body) return;
+    if (stopPaint) { stopPaint(); stopPaint = null; }
     body.replaceChildren();
     const msg = document.createElement('p');
     msg.className = 'account-message' + (isError ? ' is-error' : '');
@@ -42,11 +43,32 @@
       const name = document.createElement('strong'); name.textContent = displayName(user);
       const mail = document.createElement('span'); mail.textContent = user.email || '';
       text.append(name, mail); who.append(text);
+      const sync = document.createElement('div'); sync.className = 'account-sync';
+      const syncTitle = document.createElement('strong'); syncTitle.textContent = 'クラウド保存';
+      const syncState = document.createElement('p'); syncState.className = 'account-sync-state'; syncState.setAttribute('role', 'status');
+      const syncNote = document.createElement('p'); syncNote.className = 'account-note';
+      syncNote.textContent = 'デッキ・所持カード・ほしいものは自動でクラウドに保存され、同じアカウントでログインしたPCやスマホで同じ内容が見られます。ログアウトしても、この端末のデータは残ります。';
+      const row = document.createElement('div'); row.className = 'account-sync-actions';
+      const now = document.createElement('button'); now.type = 'button'; now.className = 'account-secondary'; now.textContent = '今すぐ同期';
+      now.addEventListener('click', () => window.TCGSync?.sync());
+      const save = document.createElement('button'); save.type = 'button'; save.className = 'account-secondary'; save.textContent = 'バックアップ';
+      save.title = 'この端末のデータをファイルとしてダウンロードします';
+      save.addEventListener('click', () => window.TCGSync?.downloadBackup());
+      row.append(now, save);
+      sync.append(syncTitle, syncState, syncNote, row);
+      const paint = st => {
+        const at = st.at ? new Date(st.at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }) : '';
+        const text = { syncing: st.message || '保存しています…', pending: '保存待ち…', ok: `保存済み${at ? '（' + at + '）' : ''}${st.message ? '。' + st.message : ''}`, error: st.message || '保存できませんでした。', off: '準備中…' }[st.phase] || '';
+        syncState.textContent = text;
+        syncState.classList.toggle('is-error', st.phase === 'error');
+        now.disabled = st.phase === 'syncing';
+      };
+      if (window.TCGSync) { paint(window.TCGSync.status()); stopPaint?.(); stopPaint = window.TCGSync.onStatus(paint); }
       const note = document.createElement('p'); note.className = 'account-note';
-      note.textContent = 'グループ機能はこのアカウントで使えるようになります（準備中）。デッキやコレクションは、今はまだこの端末に保存されています。';
+      note.textContent = 'グループ機能はこのアカウントで使えるようになります（準備中）。';
       const out = document.createElement('button'); out.type = 'button'; out.className = 'account-secondary'; out.textContent = 'ログアウト';
       out.addEventListener('click', logout);
-      body.append(who, note, out, msg);
+      body.append(who, sync, note, out, msg);
     } else {
       const lead = document.createElement('p'); lead.className = 'account-note';
       lead.textContent = 'ログインすると、グループ機能（準備中）が使えるようになります。ログインしなくても、これまでどおり使えます。';
@@ -68,7 +90,7 @@
     catch (e) { busy = false; renderDialog('ログインを始められませんでした。' + (e.message || ''), true); }
   }
   async function logout() {
-    try { await window.TCGCloud.signOut(); user = null; renderHeader(); renderDialog('ログアウトしました。'); }
+    try { await window.TCGCloud.signOut(); user = null; window.TCGSync?.setUser(null); renderHeader(); renderDialog('ログアウトしました。'); }
     catch (e) { renderDialog('ログアウトできませんでした。' + (e.message || ''), true); }
   }
 
@@ -89,8 +111,9 @@
     const params = new URLSearchParams(location.search);
     const authError = params.get('error_description');
     try {
-      await window.TCGCloud.onAuthChange(u => { user = u; renderHeader(); if ($('account-dialog')?.open) renderDialog(); });
+      await window.TCGCloud.onAuthChange(u => { user = u; window.TCGSync?.setUser(u); renderHeader(); if ($('account-dialog')?.open) renderDialog(); });
       user = await window.TCGCloud.currentUser();
+      window.TCGSync?.setUser(user);
       renderHeader();
       if (params.has('code') || authError) {
         history.replaceState(null, '', location.pathname);

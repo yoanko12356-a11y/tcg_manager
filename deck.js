@@ -104,7 +104,7 @@
     if (!window.confirm(`「${deck.name}」を削除しますか？この操作は元に戻せません。`)) return;
     try {
       const current = C.read(localStorage).filter(d => d.id !== deck.id);
-      C.write(localStorage, current); decks = current; renderList(); feedback('デッキを削除しました。');
+      C.write(localStorage, current); window.TCGSync?.schedule(); decks = current; renderList(); feedback('デッキを削除しました。');
     } catch (e) { feedback('削除できませんでした。' + e.message, true); }
   }
   // Renaming from the list keeps updatedAt so the card does not jump while the user is still looking at it.
@@ -117,7 +117,7 @@
       const current = C.read(localStorage), target = current.find(d => d.id === deck.id);
       if (!target) throw new Error('デッキが見つかりません。一覧を開き直してください。');
       target.name = next;
-      C.write(localStorage, current);
+      C.write(localStorage, current); window.TCGSync?.schedule();
       decks = current; deck.name = next; input.value = next;
       feedback('デッキ名を変更しました。');
     } catch (e) { input.value = deck.name; feedback('名前を変更できませんでした。' + e.message, true); }
@@ -146,7 +146,7 @@
       const next = C.clone(draft); next.name = name; next.updatedAt = new Date().toISOString();
       const index = current.findIndex(d => d.id === next.id);
       if (index < 0) current.push(next); else current[index] = next;
-      C.write(localStorage, current);
+      C.write(localStorage, current); window.TCGSync?.schedule();
       draft = next; decks = current; loadedVersion = JSON.stringify(next); savedSignature = JSON.stringify(next);
       $('deck-name').value = name; renderEditor();
       feedback(C.status(next).isForty ? '保存しました。40枚です（殿堂などのルールは未検証）。' : '下書きとして保存しました。' + C.status(next).label);
@@ -542,6 +542,11 @@
     switchView('deck');
     if (document.body.classList.contains('deck-mode') && !draft && !storageError) openEditor();
   }
+  // Cloud save brought in other decks: refresh the list, but never touch a deck being edited.
+  document.addEventListener('tcg:data-synced', e => {
+    if (!e.detail || !e.detail.decks || draft) return;
+    if (!$('deck-list-view').hidden) { loadStore(); renderList(); }
+  });
   window.TCGDeckUI = { beforeNavigation, openList, isEditing: () => Boolean(draft), setQuery, openDeck, createDeck };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

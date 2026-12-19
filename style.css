@@ -1805,3 +1805,11 @@ body.prices-off .card-price-info { display: none; }
 .account-google:focus-visible, .account-secondary:focus-visible, .account-close:focus-visible { outline: 3px solid #3b82f6; outline-offset: 2px; }
 .account-links { display: flex; gap: 16px; justify-content: center; margin-top: 10px; font-size: .8rem; }
 .account-links a { color: #64748b; }
+.account-sync { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; background: #f8fafc; }
+.account-sync strong { font-size: .92rem; }
+.account-sync-state { font-size: .86rem; color: #1d6f91; margin: 2px 0 6px; }
+.account-sync-state.is-error { color: #b42318; }
+.account-sync .account-note { margin-bottom: 10px; font-size: .8rem; }
+.account-sync-actions { display: flex; gap: 8px; }
+.account-sync-actions .account-secondary { white-space: nowrap; padding: 8px 10px; font-size: .85rem; background: #fff; }
+.account-sync-actions .account-secondary:disabled { opacity: .6; cursor: wait; }

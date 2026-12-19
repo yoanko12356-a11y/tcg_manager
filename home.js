@@ -111,5 +111,6 @@
 
   window.TCGHome = { render };
   document.addEventListener('tcg:cards-loaded', render);
+  document.addEventListener('tcg:data-synced', () => { if (document.body.classList.contains('home-mode')) render(); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render); else render();
 })();

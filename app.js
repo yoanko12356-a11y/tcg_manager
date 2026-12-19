@@ -1616,6 +1616,7 @@ function bindSubSearchRowEvents(row) {
 
 function saveFavorite() {
   localStorage.setItem('tcg_favorite', JSON.stringify(userFavorite));
+  window.TCGSync?.schedule();
 }
 
 let userFavorite = JSON.parse(localStorage.getItem('tcg_favorite')) || {};
@@ -1780,7 +1781,19 @@ function renderFavoriteCards() {
 
 function saveCollection() {
   localStorage.setItem('tcg_collection', JSON.stringify(userCollection));
+  window.TCGSync?.schedule();
 }
+
+// Cloud save (or another tab) changed the saved collection / wanted list: reload and redraw.
+document.addEventListener('tcg:data-synced', e => {
+  const changed = (e && e.detail) || {};
+  try {
+    if (changed.collection) userCollection = JSON.parse(localStorage.getItem('tcg_collection')) || {};
+    if (changed.favorite) userFavorite = JSON.parse(localStorage.getItem('tcg_favorite')) || {};
+  } catch (err) { return; }
+  if (changed.collection && document.body.classList.contains('collection-mode')) renderCollectionCards();
+  if (changed.favorite && document.body.classList.contains('favorite-mode')) renderFavoriteCards();
+});
 
 let userCollection = JSON.parse(localStorage.getItem('tcg_collection')) || {};
 
