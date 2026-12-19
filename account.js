@@ -90,8 +90,17 @@
     catch (e) { busy = false; renderDialog('ログインを始められませんでした。' + (e.message || ''), true); }
   }
   async function logout() {
-    try { await window.TCGCloud.signOut(); user = null; window.TCGSync?.setUser(null); renderHeader(); renderDialog('ログアウトしました。'); }
+    try { await window.TCGCloud.signOut(); user = null; window.TCGSync?.setUser(null); announce(); renderHeader(); renderDialog('ログアウトしました。'); }
     catch (e) { renderDialog('ログアウトできませんでした。' + (e.message || ''), true); }
+  }
+
+  // Lets other parts (groups) know who is logged in; `ready` is true once the check is done.
+  let announced;
+  function announce() {
+    const id = user ? user.id : null;
+    if (announced === id) return;
+    announced = id;
+    document.dispatchEvent(new CustomEvent('tcg:auth', { detail: { user } }));
   }
 
   function open() {
@@ -106,14 +115,15 @@
     $('account-close')?.addEventListener('click', () => $('account-dialog').close());
     $('account-dialog')?.addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
     renderHeader();
-    if (!window.TCGCloud || !window.TCGCloud.hasAuthHint()) return;
+    if (!window.TCGCloud || !window.TCGCloud.hasAuthHint()) { announce(); return; }
     // Returning from Google (or a saved login): restore the session.
     const params = new URLSearchParams(location.search);
     const authError = params.get('error_description');
     try {
-      await window.TCGCloud.onAuthChange(u => { user = u; window.TCGSync?.setUser(u); renderHeader(); if ($('account-dialog')?.open) renderDialog(); });
+      await window.TCGCloud.onAuthChange(u => { user = u; window.TCGSync?.setUser(u); announce(); renderHeader(); if ($('account-dialog')?.open) renderDialog(); });
       user = await window.TCGCloud.currentUser();
       window.TCGSync?.setUser(user);
+      announce();
       renderHeader();
       if (params.has('code') || authError) {
         history.replaceState(null, '', location.pathname);
@@ -121,10 +131,11 @@
         else if (user) { open(); renderDialog('ログインしました。'); }
       }
     } catch (e) {
+      announce();
       if (authError || params.has('code')) { open(); renderDialog('ログインできませんでした。' + (e.message || ''), true); }
     }
   }
 
-  window.TCGAccount = { open, user: () => user };
+  window.TCGAccount = { open, user: () => user, displayName, avatarUrl, ready: () => announced !== undefined };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

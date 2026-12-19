@@ -1,0 +1,390 @@
+/* Groups (Stage 2 step 3): my groups, create / join (invite link or code), members,
+   per-group display names, invite sharing, owner-granted permissions, leave / remove / delete.
+   Data rules live in supabase/002_groups.sql (Row Level Security + functions). */
+(function () {
+  'use strict';
+  const PENDING_KEY = 'tcg_pending_join';
+  const PERMS = [
+    ['rename', 'グループ名の変更'],
+    ['invite', '招待の作り直し'],
+    ['remove', 'メンバーを外す']
+  ];
+  const $ = id => document.getElementById(id);
+  let user = null, authKnown = false, groups = [], currentId = null, loading = false, loadError = '';
+
+  // ---------- small DOM helpers ----------
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function btn(text, cls, onClick) {
+    const b = el('button', cls, text);
+    b.type = 'button';
+    if (onClick) b.addEventListener('click', onClick);
+    return b;
+  }
+  function avatar(url, name) {
+    if (url) {
+      const img = el('img', 'group-avatar');
+      img.src = url; img.alt = ''; img.referrerPolicy = 'no-referrer';
+      img.addEventListener('error', () => img.replaceWith(initial(name)), { once: true });
+      return img;
+    }
+    return initial(name);
+  }
+  function initial(name) { return el('span', 'group-avatar group-avatar-initial', String(name || '?').trim().charAt(0) || '?'); }
+  function cleanCode(code) { return String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function prettyCode(code) { const c = cleanCode(code); return c.length === 8 ? c.slice(0, 4) + '-' + c.slice(4) : c; }
+  function inviteUrl(code) { return location.origin + location.pathname + '?join=' + cleanCode(code); }
+  function friendly(error) {
+    const text = String((error && error.message) || error || '');
+    if (/fetch|network|Failed to load/i.test(text)) return '通信できませんでした。電波のよい所で、もう一度お試しください。';
+    if (/schema cache|does not exist|PGRST20[2-5]/i.test(text + (error && error.code))) return 'グループ機能の準備ができていません（データベースの初期設定待ち）。';
+    if (/check constraint.*display_name|display_name/.test(text)) return '表示名は1〜30文字で入力してください。';
+    if (/check constraint.*name/.test(text)) return 'グループ名は1〜40文字で入力してください。';
+    return text || 'うまくいきませんでした。';
+  }
+  const me = () => user && user.id;
+  const myRow = g => g && g.members.find(m => m.user_id === me() && !m.left_at);
+  const isOwner = g => Boolean(g && g.owner_id === me());
+  const can = (g, perm) => { const r = myRow(g); return Boolean(r && (r.role === 'owner' || (r.permissions || []).includes(perm))); };
+  const defaultName = () => (window.TCGAccount?.displayName(user) || '').slice(0, 30);
+  const myAvatar = () => window.TCGAccount?.avatarUrl(user) || null;
+
+  // ---------- data ----------
+  async function sb() { return window.TCGCloud.client(); }
+  async function load() {
+    if (!user) { groups = []; render(); return; }
+    loading = true; loadError = ''; render();
+    try {
+      const client = await sb();
+      const { data, error } = await client.from('groups')
+        .select('id,name,invite_code,owner_id,created_at,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at)')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      groups = (data || []).map(g => ({ ...g, members: (g.group_members || []).sort((a, b) => (a.role === 'owner' ? -1 : b.role === 'owner' ? 1 : String(a.joined_at).localeCompare(String(b.joined_at)))) }));
+      if (currentId && !groups.some(g => g.id === currentId)) currentId = null;
+    } catch (e) { loadError = friendly(e); }
+    loading = false; render();
+  }
+  async function rpc(name, args) {
+    const client = await sb();
+    const { data, error } = await client.rpc(name, args);
+    if (error) throw error;
+    return data;
+  }
+
+  // ---------- rendering ----------
+  function render() {
+    const root = $('group-root'); if (!root) return;
+    root.replaceChildren();
+    if (!authKnown) { root.append(placeholder('読み込み中…')); return; }
+    if (!user) {
+      const box = placeholder('グループを作ったり、招待されたグループに参加したりするには、ログインしてください。');
+      box.append(btn('Googleでログイン', 'group-primary', () => window.TCGAccount?.open()));
+      if (pendingCode()) box.append(el('p', 'group-note', `招待コード ${prettyCode(pendingCode())} のグループには、ログイン後に参加できます。`));
+      root.append(box);
+      return;
+    }
+    const current = groups.find(g => g.id === currentId);
+    root.append(current ? detail(current) : list());
+  }
+  function placeholder(text) {
+    const box = el('section', 'group-placeholder');
+    const icon = el('img', 'group-placeholder-icon'); icon.src = 'images/nav-group.svg'; icon.alt = '';
+    box.append(icon, el('h2', '', 'グループ'), el('p', '', text));
+    return box;
+  }
+
+  function list() {
+    const wrap = el('section', 'group-page');
+    const head = el('div', 'group-head');
+    head.append(el('h2', 'group-title', 'グループ'));
+    const actions = el('div', 'group-head-actions');
+    actions.append(btn('コードで参加', 'group-secondary', () => openJoin('')), btn('＋ グループを作る', 'group-primary', openCreate));
+    head.append(actions);
+    wrap.append(head);
+    if (loading && !groups.length) wrap.append(el('p', 'group-note', '読み込み中…'));
+    if (loadError) wrap.append(el('p', 'group-error', loadError));
+    if (!loading && !loadError && !groups.length) {
+      wrap.append(el('p', 'group-empty', 'まだグループがありません。「＋ グループを作る」で作るか、友達から届いた招待リンク・招待コードで参加できます。'));
+    }
+    const grid = el('div', 'group-list');
+    for (const g of groups) {
+      const active = g.members.filter(m => !m.left_at);
+      const card = btn('', 'group-card', () => { currentId = g.id; render(); window.scrollTo(0, 0); });
+      const faces = el('div', 'group-card-faces');
+      active.slice(0, 4).forEach(m => faces.append(avatar(m.avatar_url, m.display_name)));
+      const text = el('div', 'group-card-text');
+      text.append(el('strong', 'group-card-name', g.name), el('span', 'group-card-meta', `メンバー ${active.length}人` + (isOwner(g) ? '・作成者' : '')));
+      card.append(faces, text);
+      grid.append(card);
+    }
+    wrap.append(grid);
+    return wrap;
+  }
+
+  function detail(g) {
+    const wrap = el('section', 'group-page');
+    const head = el('div', 'group-head');
+    const back = btn('〈', 'group-back', () => { currentId = null; render(); });
+    back.setAttribute('aria-label', 'グループ一覧に戻る');
+    const title = el('h2', 'group-title', g.name);
+    head.append(back, title);
+    if (can(g, 'rename')) head.append(btn('名前を変更', 'group-link', () => openRename(g)));
+    wrap.append(head);
+    if (loadError) wrap.append(el('p', 'group-error', loadError));
+
+    // Chat comes next; keep its place visible.
+    const chat = el('div', 'group-section group-soon');
+    chat.append(el('h3', '', 'チャット'), el('p', 'group-note', 'チャットは次の段階で追加します。'));
+    wrap.append(chat);
+
+    // Invite
+    const invite = el('div', 'group-section');
+    invite.append(el('h3', '', '友達を招待'));
+    invite.append(el('p', 'group-note', 'リンクを送るか、コードを伝えてください。受け取った人は、ログインして自分の表示名を決めると参加できます。'));
+    const codeRow = el('div', 'group-invite-row');
+    const code = el('code', 'group-code', prettyCode(g.invite_code));
+    codeRow.append(el('span', 'group-label', '招待コード'), code);
+    const inviteButtons = el('div', 'group-invite-actions');
+    inviteButtons.append(btn('リンクをコピー', 'group-secondary', e => copy(inviteUrl(g.invite_code), e.currentTarget, 'コピーしました')));
+    inviteButtons.append(btn('コードをコピー', 'group-secondary', e => copy(prettyCode(g.invite_code), e.currentTarget, 'コピーしました')));
+    if (navigator.share) inviteButtons.append(btn('送る…', 'group-secondary', () => navigator.share({ title: 'TCG Manager', text: `「${g.name}」に参加しよう（招待コード ${prettyCode(g.invite_code)}）`, url: inviteUrl(g.invite_code) }).catch(() => {})));
+    if (can(g, 'invite')) inviteButtons.append(btn('招待を作り直す', 'group-link group-danger-link', () => confirmAction(
+      '招待を作り直しますか？', '今の招待リンクと招待コードは使えなくなります。すでに参加しているメンバーはそのままです。', '作り直す',
+      async () => { await rpc('renew_invite', { gid: g.id }); await load(); })));
+    invite.append(codeRow, inviteButtons);
+    wrap.append(invite);
+
+    // Members
+    const members = el('div', 'group-section');
+    const active = g.members.filter(m => !m.left_at);
+    members.append(el('h3', '', `メンバー（${active.length}人）`));
+    const ul = el('ul', 'group-members');
+    for (const m of active) {
+      const li = el('li', 'group-member');
+      const info = el('div', 'group-member-info');
+      const name = el('strong', '', m.display_name);
+      const tags = el('span', 'group-member-tags');
+      if (m.user_id === me()) tags.append(el('span', 'group-tag group-tag-me', 'あなた'));
+      if (m.role === 'owner') tags.append(el('span', 'group-tag group-tag-owner', '作成者'));
+      for (const [key, label] of PERMS) if ((m.permissions || []).includes(key)) tags.append(el('span', 'group-tag', label));
+      info.append(name, tags);
+      const ops = el('div', 'group-member-ops');
+      if (m.user_id === me()) ops.append(btn('表示名を変更', 'group-link', () => openMyName(g)));
+      if (isOwner(g) && m.role !== 'owner') ops.append(btn('権限', 'group-link', () => openPermissions(g, m)));
+      if (can(g, 'remove') && m.role !== 'owner' && m.user_id !== me()) ops.append(btn('外す', 'group-link group-danger-link', () => confirmAction(
+        `${m.display_name} さんを外しますか？`, 'このグループが見えなくなります。これまでのメッセージは「退会したメンバー」として残ります。招待リンクがあれば、また参加できます。', '外す',
+        async () => { await rpc('remove_member', { gid: g.id, member: m.user_id }); await load(); })));
+      li.append(avatar(m.avatar_url, m.display_name), info, ops);
+      ul.append(li);
+    }
+    members.append(ul);
+    wrap.append(members);
+
+    // Leave / delete
+    const danger = el('div', 'group-section group-danger-zone');
+    if (isOwner(g)) {
+      danger.append(el('p', 'group-note', '作成者はグループから抜けられません。グループをなくす場合は削除してください。'));
+      danger.append(btn('グループを削除', 'group-danger', () => confirmAction(
+        `「${g.name}」を削除しますか？`, 'メンバー全員からこのグループが消えます。元に戻せません。', '削除する',
+        async () => { await rpc('delete_group', { gid: g.id }); currentId = null; await load(); }, g.name)));
+    } else {
+      danger.append(btn('このグループを退会', 'group-danger', () => confirmAction(
+        `「${g.name}」を退会しますか？`, 'このグループが見えなくなります。これまでのメッセージは「退会したメンバー」として残ります。招待リンクがあれば、また参加できます。', '退会する',
+        async () => { await rpc('leave_group', { gid: g.id }); currentId = null; await load(); })));
+    }
+    wrap.append(danger);
+    return wrap;
+  }
+
+  async function copy(text, button, done) {
+    try { await navigator.clipboard.writeText(text); }
+    catch (e) {
+      const t = el('textarea'); t.value = text; document.body.append(t); t.select();
+      try { document.execCommand('copy'); } catch (err) { /* ignore */ }
+      t.remove();
+    }
+    const old = button.textContent; button.textContent = done; button.disabled = true;
+    setTimeout(() => { button.textContent = old; button.disabled = false; }, 1500);
+  }
+
+  // ---------- dialogs ----------
+  function dialog(title, build) {
+    const d = $('group-dialog');
+    d.replaceChildren();
+    const head = el('div', 'group-dialog-head');
+    const h = el('h2', '', title); h.id = 'group-dialog-title';
+    const close = btn('×', 'group-dialog-close', () => d.close()); close.setAttribute('aria-label', '閉じる');
+    head.append(h, close);
+    const form = el('form', 'group-form');
+    form.method = 'dialog';
+    const msg = el('p', 'group-error'); msg.setAttribute('role', 'alert');
+    d.append(head, form);
+    build(form, msg);
+    form.append(msg);
+    if (!d.open) d.showModal();
+    form.querySelector('input:not([type=checkbox])')?.focus();
+    return d;
+  }
+  function field(label, value, max, hint) {
+    const wrap = el('label', 'group-field');
+    wrap.append(el('span', '', label));
+    const input = el('input'); input.type = 'text'; input.value = value || ''; input.maxLength = max; input.required = true; input.autocomplete = 'off';
+    wrap.append(input);
+    if (hint) wrap.append(el('small', '', hint));
+    return { wrap, input };
+  }
+  function submitRow(label, form, msg, action) {
+    const row = el('div', 'group-dialog-actions');
+    const cancel = btn('キャンセル', 'group-secondary', () => $('group-dialog').close());
+    const ok = el('button', 'group-primary', label); ok.type = 'submit';
+    row.append(cancel, ok);
+    form.append(row);
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      ok.disabled = true; msg.textContent = '';
+      try { await action(); $('group-dialog').close(); }
+      catch (err) { msg.textContent = friendly(err); }
+      finally { ok.disabled = false; }
+    });
+    return ok;
+  }
+
+  function openCreate() {
+    dialog('グループを作る', (form, msg) => {
+      const name = field('グループ名', '', 40, '1〜40文字。あとから変更できます。');
+      const mine = field('このグループでのあなたの表示名', defaultName(), 30, 'グループのメンバーに表示されます。あとから変更できます。');
+      form.append(name.wrap, mine.wrap);
+      submitRow('作る', form, msg, async () => {
+        const gid = await rpc('create_group', { group_name: name.input.value.trim(), my_name: mine.input.value.trim(), my_avatar: myAvatar() });
+        currentId = gid; await load();
+      });
+    });
+  }
+
+  async function openJoin(code) {
+    dialog('グループに参加', (form, msg) => {
+      const codeField = field('招待コード', prettyCode(code), 12, '例：ABCD-EFGH（ハイフンや小文字は気にしなくてOK）');
+      const preview = el('p', 'group-preview');
+      const mine = field('このグループでのあなたの表示名', defaultName(), 30, 'グループのメンバーに表示されます。あとから変更できます。');
+      form.append(codeField.wrap, preview, mine.wrap);
+      let timer = null, previewed = null;
+      const check = async () => {
+        const c = cleanCode(codeField.input.value);
+        previewed = null; preview.textContent = ''; preview.classList.remove('is-error');
+        if (c.length !== 8) return;
+        preview.textContent = '確認中…';
+        try {
+          const rows = await rpc('preview_invite', { code: c });
+          const row = rows && rows[0];
+          if (!row) { preview.textContent = 'この招待コードのグループは見つかりません。新しい招待をもらってください。'; preview.classList.add('is-error'); return; }
+          previewed = row;
+          preview.textContent = row.already_member ? `「${row.group_name}」にはすでに参加しています。` : `「${row.group_name}」（メンバー ${row.member_count}人）に参加します。`;
+        } catch (err) { preview.textContent = friendly(err); preview.classList.add('is-error'); }
+      };
+      codeField.input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(check, 350); });
+      if (code) check();
+      submitRow('参加する', form, msg, async () => {
+        const c = cleanCode(codeField.input.value);
+        if (c.length !== 8) throw new Error('招待コードは8文字です。');
+        if (previewed && previewed.already_member) { clearPending(); currentId = previewed.group_id; await load(); return; }
+        const gid = await rpc('join_group', { code: c, my_name: mine.input.value.trim(), my_avatar: myAvatar() });
+        clearPending(); currentId = gid; await load();
+      });
+    });
+    $('group-dialog').addEventListener('close', clearPending, { once: true });
+  }
+
+  function openMyName(g) {
+    const row = myRow(g);
+    dialog('表示名を変更', (form, msg) => {
+      const mine = field(`「${g.name}」でのあなたの表示名`, row ? row.display_name : defaultName(), 30, 'このグループのメンバーに表示されます。ほかのグループには影響しません。');
+      form.append(mine.wrap);
+      submitRow('変更する', form, msg, async () => {
+        const client = await sb();
+        const { error } = await client.from('group_members').update({ display_name: mine.input.value.trim() }).eq('group_id', g.id).eq('user_id', me());
+        if (error) throw error;
+        await load();
+      });
+    });
+  }
+
+  function openRename(g) {
+    dialog('グループ名を変更', (form, msg) => {
+      const name = field('グループ名', g.name, 40);
+      form.append(name.wrap);
+      submitRow('変更する', form, msg, async () => { await rpc('rename_group', { gid: g.id, new_name: name.input.value.trim() }); await load(); });
+    });
+  }
+
+  function openPermissions(g, m) {
+    dialog(`${m.display_name} さんの権限`, (form, msg) => {
+      form.append(el('p', 'group-note', '作成者のあなたが、このメンバーにできることを追加できます。グループの削除と権限の変更は作成者だけです。'));
+      const boxes = PERMS.map(([key, label]) => {
+        const wrap = el('label', 'group-check');
+        const box = el('input'); box.type = 'checkbox'; box.value = key; box.checked = (m.permissions || []).includes(key);
+        wrap.append(box, el('span', '', label));
+        form.append(wrap);
+        return box;
+      });
+      submitRow('保存', form, msg, async () => {
+        await rpc('set_member_permissions', { gid: g.id, member: m.user_id, perms: boxes.filter(b => b.checked).map(b => b.value) });
+        await load();
+      });
+    });
+  }
+
+  // typeToConfirm: the group name must be typed (used for deleting a group).
+  function confirmAction(title, text, label, action, typeToConfirm) {
+    dialog(title, (form, msg) => {
+      form.append(el('p', 'group-note', text));
+      let typed = null;
+      if (typeToConfirm) { typed = field(`確認のため、グループ名「${typeToConfirm}」を入力`, '', 60); form.append(typed.wrap); }
+      const ok = submitRow(label, form, msg, async () => {
+        if (typed && typed.input.value.trim() !== typeToConfirm) throw new Error('グループ名が一致しません。');
+        await action();
+      });
+      ok.classList.add('group-danger');
+    });
+  }
+
+  // ---------- invite links (?join=CODE) ----------
+  function pendingCode() { try { return localStorage.getItem(PENDING_KEY) || ''; } catch (e) { return ''; } }
+  function clearPending() { try { localStorage.removeItem(PENDING_KEY); } catch (e) { /* ignore */ } }
+  function captureInviteLink() {
+    const params = new URLSearchParams(location.search);
+    const code = cleanCode(params.get('join'));
+    if (!code) return;
+    // Kept until used or dismissed, so it survives the Google login round trip.
+    try { localStorage.setItem(PENDING_KEY, code); } catch (e) { /* ignore */ }
+    params.delete('join');
+    history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash);
+  }
+  function resumeInvite() {
+    const code = pendingCode();
+    if (!code) return;
+    if (typeof switchView === 'function') switchView('group');
+    if (user) openJoin(code);
+  }
+
+  document.addEventListener('tcg:auth', e => {
+    const next = e.detail && e.detail.user;
+    const changed = (next && next.id) !== (user && user.id) || !authKnown;
+    user = next || null; authKnown = true;
+    if (!changed) return;
+    currentId = null;
+    load();
+    resumeInvite();
+  });
+  // Coming back to the group screen refreshes the list (members may have joined meanwhile).
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && user && document.body.classList.contains('group-mode')) load(); });
+
+  captureInviteLink();
+  if (pendingCode() && document.readyState !== 'loading') resumeInvite();
+  else if (pendingCode()) document.addEventListener('DOMContentLoaded', resumeInvite, { once: true });
+  window.TCGGroups = { reload: load, render };
+})();

@@ -354,6 +354,7 @@ function switchView(viewName) {
     document.body.classList.add('market-mode');
   } else if (viewName === 'group') {
     document.body.classList.add('group-mode');
+    window.TCGGroups?.reload();
   } else {
     document.body.classList.add('home-mode');
     window.TCGHome?.render();
