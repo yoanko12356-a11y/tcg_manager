@@ -65,6 +65,12 @@
    - 構築提案：見た人が OUT ⇄ IN のカードと理由を提案できる。受け付けるかはデッキごとに持ち主が決める。
    - 共同編集：権限によって複数人でデッキを編集できる（細部は実装時に確認）。
 7. 欲しいもの共有
+8. 通知（2026-12-19、`supabase/007_push.sql` の実行と Edge Function `push` のデプロイ待ち）
+   - チャットのメッセージと構築提案が届いたら、Web Push でスマホ・PCに通知する。アカウント画面の「通知をオンにする」で端末ごとに登録。
+   - iPhone は「ホーム画面に追加」したアプリからのみ（iOS 16.4以降）。LINEなどのアプリ内ブラウザは非対応なので、案内を出す。
+   - 仕組み：メッセージ・提案の追加時にトリガーが push_outbox に積み、pg_net で Edge Function を呼ぶ。Edge Function が web-push で送り、無効になった宛先（404/410）は削除する。
+   - VAPID 鍵は Edge Function が初回に作って push_config（service role だけが読める）に保存する。利用者が鍵を扱う必要はない。Edge Function は「Verify JWT」をオフでデプロイする（中身は送信待ちの処理だけで、誰が呼んでも害がない）。
+   - テスト：`supabase/tests/push_test.sql`（27項目）、`tests/sw.test.cjs`。
 
 ## 未決定（勝手に決めない）
 

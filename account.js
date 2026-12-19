@@ -80,7 +80,9 @@
       note.textContent = 'グループの作成・参加とチャットは、このアカウントで使えます。';
       const out = document.createElement('button'); out.type = 'button'; out.className = 'account-secondary'; out.textContent = 'ログアウト';
       out.addEventListener('click', logout);
-      body.append(who, sync, note, out, msg);
+      const push = document.createElement('div');
+      if (window.TCGPush) window.TCGPush.render(push);
+      body.append(who, sync, push, note, out, msg);
     } else {
       const lead = document.createElement('p'); lead.className = 'account-note';
       lead.textContent = 'ログインすると、友達とグループを作ってチャットしたり、デッキを別の端末に引き継いだりできます。ログインしなくても、これまでどおり使えます。';
@@ -102,7 +104,7 @@
     catch (e) { busy = false; renderDialog('ログインを始められませんでした。' + (e.message || ''), true); }
   }
   async function logout() {
-    try { await window.TCGCloud.signOut(); user = null; window.TCGSync?.setUser(null); announce(); renderHeader(); renderDialog('ログアウトしました。'); }
+    try { await window.TCGPush?.beforeSignOut(); await window.TCGCloud.signOut(); user = null; window.TCGSync?.setUser(null); announce(); renderHeader(); renderDialog('ログアウトしました。'); }
     catch (e) { renderDialog('ログアウトできませんでした。' + (e.message || ''), true); }
   }
 

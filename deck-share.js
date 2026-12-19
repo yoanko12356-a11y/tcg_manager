@@ -527,10 +527,6 @@
       });
       lab.append(c, el('span', '', '構築提案を受け付ける')); head.append(lab);
     }
-    const doneLab = el('label', 'suggest-accept'); const done = el('input'); done.type = 'checkbox'; done.checked = showDone();
-    done.addEventListener('change', () => { try { localStorage.setItem(DONE_KEY, done.checked ? '1' : '0'); } catch (e) { /* ignore */ } drawPanel(); });
-    doneLab.append(done, el('span', '', '採用・見送りした提案も表示'));
-    head.append(doneLab);
     const list = el('div', 'suggest-list'); list.append(el('p', 'share-note', '読み込み中…'));
     panel.append(head, list);
     let items;
@@ -543,10 +539,17 @@
     list.replaceChildren();
     if (!open.length) list.append(el('p', 'share-note', row.accept_suggestions ? 'まだ提案はありません。リンクを見た人が「構築提案する」から送れます。' : '構築提案を受け付けていません。'));
     open.forEach(s => list.append(suggestionNode(s, true)));
-    if (done.checked) {
-      if (decided.length) { list.append(el('h4', 'suggest-done-head', `採用・見送りした提案（${decided.length}件）`)); decided.forEach(s => list.append(suggestionNode(s, false, true))); }
-      else list.append(el('p', 'share-note', '採用・見送りした提案はまだありません。'));
-    } else if (decided.length) list.append(el('p', 'share-note', `採用・見送りした提案 ${decided.length}件`));
+    // Past suggestions open and close by tapping their heading (remembered on this device).
+    if (decided.length) {
+      const shown = showDone();
+      const toggle = btn(`採用・見送りした提案（${decided.length}件）`, 'suggest-done-toggle' + (shown ? ' is-open' : ''), () => {
+        try { localStorage.setItem(DONE_KEY, shown ? '0' : '1'); } catch (e) { /* ignore */ }
+        drawPanel();
+      });
+      toggle.setAttribute('aria-expanded', String(shown));
+      list.append(toggle);
+      if (shown) decided.forEach(s => list.append(suggestionNode(s, false, true)));
+    }
   }
   // Card detail from a suggestion: in the editor the deck's own detail (adopt count, 採用候補,
   // collection / wanted list); elsewhere the regular card detail.
