@@ -150,7 +150,8 @@
     const member = g.members.find(x => x.user_id === m.sender_id);
     const who = m.sender_id === myId ? 'あなた' : member ? member.display_name : '退会したメンバー';
     if (m.deleted_at) return `${who}：メッセージの送信が取り消されました`;
-    const body = String(m.body || '').replace(/\s+/g, ' ').trim();
+    // A shared deck link reads as its message only (the URL is long and says nothing).
+    const body = String(m.body || '').replace(/https?:\/\/\S*[?&]deck=[A-Za-z0-9]+\S*/g, '').replace(/\s+/g, ' ').trim();
     if (body) return `${who}：${body}`;
     return m.cards ? `${who}：カードを${m.cards}枚送信しました` : `${who}：メッセージ`;
   }
