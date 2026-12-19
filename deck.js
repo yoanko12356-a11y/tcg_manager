@@ -264,7 +264,7 @@
   }
   function renderCandidates() {
     const list = $('deck-candidates-list'), items = C.candidates(draft);
-    $('deck-candidates-count').textContent = String(items.length);
+    $('deck-candidates-count').textContent = String(items.length + suggestionCount);
     list.replaceChildren();
     if (!items.length) { list.append(el('p', 'deck-candidates-empty', 'カード詳細の「＋ 採用候補」か、検索結果をここへドラッグして追加できます。')); return; }
     for (const item of items) {
@@ -279,9 +279,16 @@
       list.append(tile);
     }
   }
+  // Open build suggestions (deck-share.js) are counted with the shortlist; a badge marks them.
+  let suggestionCount = 0;
+  function setSuggestionCount(n) {
+    suggestionCount = Math.max(0, Number(n) || 0);
+    const badge = $('deck-candidates-new'); badge.hidden = !suggestionCount; badge.textContent = suggestionCount ? `提案${suggestionCount}` : '';
+    if (draft) $('deck-candidates-count').textContent = String(C.candidates(draft).length + suggestionCount);
+  }
   function setCandidatesOpen(open) {
     $('deck-candidates-toggle').setAttribute('aria-expanded', String(open));
-    $('deck-candidates-list').hidden = !open;
+    $('deck-candidates-body').hidden = !open;
     $('deck-candidates').classList.toggle('is-open', open);
   }
   function updateSearchBadges() {
@@ -796,7 +803,7 @@
   }
   function openStored(id) { const deck = (loadStore(), decks.find(d => d.id === id)); if (deck) { switchView('deck'); openEditor(deck); } return Boolean(deck); }
   window.TCGDeckUI = { beforeNavigation, openList, isEditing: () => Boolean(draft), setQuery, openDeck, createDeck, createDeckWith, renderList: () => { if (!draft && !$('deck-list-view').hidden) renderList(); },
-    current: () => (draft ? C.clone(draft) : null), isDirty, save, replaceStored, applyMerged, editDraft, openStored, feedback,
+    current: () => (draft ? C.clone(draft) : null), isDirty, save, replaceStored, applyMerged, editDraft, setSuggestionCount, setCandidatesOpen, showCard: key => { if (draft) showCard(key); }, hasCard: key => catalog.has(key), openStored, feedback,
     stored: () => { try { return C.read(localStorage); } catch (e) { return []; } } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

@@ -508,13 +508,18 @@
   }
 
   // ---------- 構築提案 panel in the editor ----------
+  // Build suggestions sit in the 採用候補 section (below the card search), after my own shortlist.
+  const DONE_KEY = 'tcg_deck_suggest_show_done_v1';
+  const showDone = () => { try { return localStorage.getItem(DONE_KEY) === '1'; } catch (e) { return false; } };
+  let panelSeq = 0;
   async function drawPanel() {
     const panel = $('deck-suggest-panel'); if (!panel) return;
+    const seq = ++panelSeq;
     const deck = UI()?.current(); const row = deck && shares.get(deck.id);
-    if (!row || !user) { panel.hidden = true; panel.replaceChildren(); return; }
+    if (!row || !user) { panel.hidden = true; panel.replaceChildren(); UI()?.setSuggestionCount?.(0); return; }
     panel.hidden = false; panel.replaceChildren();
     const head = el('div', 'suggest-head');
-    head.append(el('h3', '', '構築提案'));
+    head.append(el('h3', '', 'みんなからの構築提案'));
     if (row.role === 'owner') {
       const lab = el('label', 'suggest-accept'); const c = el('input'); c.type = 'checkbox'; c.checked = row.accept_suggestions;
       c.addEventListener('change', async () => {
@@ -522,20 +527,40 @@
       });
       lab.append(c, el('span', '', '構築提案を受け付ける')); head.append(lab);
     }
+    const doneLab = el('label', 'suggest-accept'); const done = el('input'); done.type = 'checkbox'; done.checked = showDone();
+    done.addEventListener('change', () => { try { localStorage.setItem(DONE_KEY, done.checked ? '1' : '0'); } catch (e) { /* ignore */ } drawPanel(); });
+    doneLab.append(done, el('span', '', '採用・見送りした提案も表示'));
+    head.append(doneLab);
     const list = el('div', 'suggest-list'); list.append(el('p', 'share-note', '読み込み中…'));
     panel.append(head, list);
     let items;
     try { items = await rpc('deck_suggestions_for', { deck_code: row.code }); }
-    catch (e) { list.replaceChildren(el('p', 'share-note', friendly(e))); return; }
-    const open = (items || []).filter(s => s.status === 'open');
+    catch (e) { if (seq === panelSeq) list.replaceChildren(el('p', 'share-note', friendly(e))); return; }
+    if (seq !== panelSeq) return;
+    items = items || [];
+    const open = items.filter(s => s.status === 'open'), decided = items.filter(s => s.status !== 'open');
+    UI().setSuggestionCount?.(open.length);
     list.replaceChildren();
     if (!open.length) list.append(el('p', 'share-note', row.accept_suggestions ? 'まだ提案はありません。リンクを見た人が「構築提案する」から送れます。' : '構築提案を受け付けていません。'));
     open.forEach(s => list.append(suggestionNode(s, true)));
-    const done = (items || []).length - open.length;
-    if (done) list.append(el('p', 'share-note', `採用・見送りにした提案 ${done}件`));
+    if (done.checked) {
+      if (decided.length) { list.append(el('h4', 'suggest-done-head', `採用・見送りした提案（${decided.length}件）`)); decided.forEach(s => list.append(suggestionNode(s, false, true))); }
+      else list.append(el('p', 'share-note', '採用・見送りした提案はまだありません。'));
+    } else if (decided.length) list.append(el('p', 'share-note', `採用・見送りした提案 ${decided.length}件`));
+  }
+  // Card detail from a suggestion: in the editor the deck's own detail (adopt count, 採用候補,
+  // collection / wanted list); elsewhere the regular card detail.
+  function openSuggestedCard(item) {
+    const ui = UI();
+    if (ui && ui.current() && ui.hasCard && ui.hasCard(item.key)) { ui.showCard(item.key); return; }
+    const card = typeof allCards !== 'undefined' && allCards.find(c => C().cardKey(c) === item.key);
+    if (typeof openCardModal !== 'function') return;
+    const snap = card ? C().snapshot(card) : {};
+    openCardModal({ image: (card && (card.image_url || card.image || card.img)) || item.image || '', name: card ? card.name : item.name,
+      code: snap.product_code || item.code || '', price: '¥—', cardData: card || { name: item.name, image_url: item.image } });
   }
   function cardThumb(item, tag) {
-    const box = el('div', 'suggest-card');
+    const box = btn('', 'suggest-card', () => openSuggestedCard(item), `${item.name || 'カード'}の詳細`);
     const img = el('img'); img.alt = item.name || ''; img.loading = 'lazy'; if (item.image) img.src = item.image;
     img.addEventListener('error', () => img.removeAttribute('src'), { once: true });
     box.append(el('span', 'suggest-tag suggest-' + tag.toLowerCase(), tag), img, el('span', 'suggest-count', '×' + item.count));
@@ -544,8 +569,8 @@
     box.title = item.name || '';
     return box;
   }
-  function suggestionNode(s, canDecide) {
-    const node = el('article', 'suggest-item');
+  function suggestionNode(s, canDecide, past) {
+    const node = el('article', 'suggest-item' + (past ? ' is-past is-' + s.status : ''));
     const flow = el('div', 'suggest-flow');
     const outs = el('div', 'suggest-side'); (s.outs || []).forEach(o => outs.append(cardThumb(o, 'OUT')));
     const ins = el('div', 'suggest-side');
@@ -565,7 +590,10 @@
       actions.append(btn('取り下げる', 'share-secondary', async () => {
         try { await rpc('withdraw_suggestion', { sug_id: s.id }); node.remove(); } catch (e) { window.alert(friendly(e)); }
       }));
-    } else actions.append(el('span', 'share-note', s.status === 'accepted' ? '採用されました' : s.status === 'declined' ? '見送られました' : '返事待ち'));
+    } else {
+      const when = s.decided_at ? `（${new Date(s.decided_at).getMonth() + 1}/${new Date(s.decided_at).getDate()}）` : '';
+      actions.append(el('span', 'share-note suggest-status', (s.status === 'accepted' ? '採用済み' : s.status === 'declined' ? '見送り' : '返事待ち') + (s.status !== 'open' ? when : '')));
+    }
     node.append(actions);
     return node;
   }

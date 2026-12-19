@@ -2279,3 +2279,19 @@ body.deck-view-open { overflow: hidden; }
 .deck-history-head time { color: #6b7280; font-size: 0.75rem; }
 .deck-history-item p { margin: 4px 0 0; font-size: 0.85rem; color: #374151; }
 @media (max-width: 768px) { .deck-live-text { max-width: 9em; } }
+
+/* 採用候補 section: shortlist + build suggestions */
+.deck-candidates-body { max-height: 52vh; overflow-y: auto; }
+.deck-candidates-body[hidden] { display: none; }
+.deck-candidates-new { padding: 0 8px; border-radius: 10px; background: #f59e0b; color: #fff; font-size: 12px; line-height: 20px; font-weight: 700; }
+.deck-candidates-new[hidden] { display: none; }
+.deck-candidates-body .deck-suggest-panel { margin: 4px 0 8px; border-radius: 8px; }
+button.suggest-card { border: 0; background: none; padding: 14px 0 0; font: inherit; color: inherit; cursor: pointer; text-align: center; }
+button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px; }
+.suggest-head { flex-wrap: wrap; row-gap: 4px; }
+.suggest-done-head { margin: 14px 0 6px; font-size: 13px; color: #475569; }
+.suggest-item.is-past { opacity: .78; }
+.suggest-item.is-accepted .suggest-status { color: #15803d; font-weight: 700; }
+.suggest-item.is-declined .suggest-status { color: #64748b; font-weight: 700; }
+.suggest-list { flex-wrap: wrap; align-items: flex-start; }
+.suggest-list > .share-note, .suggest-list > .suggest-done-head { flex: 0 0 100%; }
