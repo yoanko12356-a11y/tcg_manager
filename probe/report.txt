@@ -1,3 +1,0 @@
-search_by_reading: status=200 bytes=247547 reading_hits=0
-list_page1: status=200 bytes=247547 reading_hits=0
-detail: status=200 bytes=56924 reading_hits=0
