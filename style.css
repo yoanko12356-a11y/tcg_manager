@@ -1942,6 +1942,8 @@ body.prices-off .card-price-info { display: none; }
 .chat-text { margin: 0; white-space: pre-wrap; font-size: .93rem; line-height: 1.55; }
 .chat-text + .chat-cards { margin-top: 6px; }
 .chat-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; width: min(64vw, 330px); }
+.chat-make-deck { display: block; margin-top: 6px; padding: 6px 12px; border: 1px solid #3b82f6; border-radius: 999px; background: #fff; color: #1d4ed8; font-size: 0.8rem; font-weight: bold; cursor: pointer; }
+.chat-make-deck:hover { background: #eef4ff; }
 .chat-card { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: inherit; min-width: 0; }
 .chat-card img { width: 100%; aspect-ratio: 63/88; object-fit: contain; border-radius: 4px; background: #e2e8f0; }
 .chat-card-name { font-size: .68rem; line-height: 1.25; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2222,3 +2224,36 @@ body.deck-view-open { overflow: hidden; }
   .suggest-pick-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .suggest-step { width: 24px; height: 24px; }
 }
+
+/* Card detail: collection / wanted list steppers */
+.modal-own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.modal-own[hidden] { display: none; }
+.modal-own-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid #d6d6d6;
+  border-radius: 999px;
+  background: #fafafa;
+}
+.modal-own-row.has { border-color: #3b82f6; background: #eef4ff; }
+.modal-own-label { font-size: 0.8rem; font-weight: bold; color: #333; }
+.modal-own-count { min-width: 2.2em; text-align: center; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.modal-own-btn {
+  width: 28px;
+  height: 28px;
+  border: 1px solid #ccc;
+  border-radius: 50%;
+  background: #fff;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.modal-own-btn.add { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+.modal-own-btn:disabled { opacity: 0.35; cursor: default; }

@@ -707,6 +707,16 @@
     switchView('deck');
     if (document.body.classList.contains('deck-mode') && !draft && !storageError) openEditor();
   }
+  // New unsaved deck that starts with the given cards (e.g. cards attached in chat).
+  function createDeckWith(cards) {
+    createDeck();
+    if (!draft) return false;
+    const list = (cards || []).filter(Boolean);
+    list.forEach(card => C.add(draft, card));
+    renderEditor();
+    feedback(`${list.length}種類のカードを入れた新しいデッキです。デッキ名を付けて保存してください。`);
+    return true;
+  }
   // Cloud save brought in other decks: refresh the list, but never touch a deck being edited.
   document.addEventListener('tcg:data-synced', e => {
     if (!e.detail || !e.detail.decks || draft) return;
@@ -734,7 +744,7 @@
     fn(draft, { C, resolved }); renderEditor(); return true;
   }
   function openStored(id) { const deck = (loadStore(), decks.find(d => d.id === id)); if (deck) { switchView('deck'); openEditor(deck); } return Boolean(deck); }
-  window.TCGDeckUI = { beforeNavigation, openList, isEditing: () => Boolean(draft), setQuery, openDeck, createDeck,
+  window.TCGDeckUI = { beforeNavigation, openList, isEditing: () => Boolean(draft), setQuery, openDeck, createDeck, createDeckWith,
     current: () => (draft ? C.clone(draft) : null), isDirty, save, replaceStored, editDraft, openStored, feedback,
     stored: () => { try { return C.read(localStorage); } catch (e) { return []; } } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
