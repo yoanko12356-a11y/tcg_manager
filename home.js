@@ -1,5 +1,5 @@
-/* Home: personal summary built from local data only (decks, collection, wishlist).
-   Community items (group chat, proposals, trades) arrive with Stage 2+. Read-only: nothing here writes storage. */
+/* Home: my groups (with unread chat counts), decks, collection and wishlist.
+   Read-only: nothing here writes storage. */
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -107,10 +107,44 @@
     }
   }
 
-  function render() { renderCollection(renderDecks()); }
+  // Groups: newest chat activity first is not known here, so groups with unread messages come first.
+  function renderGroups() {
+    const box = $('home-group-list'); if (!box) return;
+    box.replaceChildren();
+    const G = window.TCGGroups, st = G ? G.state() : null;
+    if (!st || !st.authKnown) { box.append(el('p', 'home-empty', '読み込み中…')); return; }
+    if (!st.user) {
+      box.append(el('p', 'home-empty', 'ログインすると、友達とグループを作ってチャットできます。カードを添付して相談もできます。'));
+      const login = el('button', 'home-group-action', 'Googleでログイン'); login.type = 'button';
+      login.addEventListener('click', () => window.TCGAccount?.open());
+      box.append(login);
+      return;
+    }
+    if (st.loadError) { box.append(el('p', 'home-empty', st.loadError)); return; }
+    if (!st.groups.length) {
+      box.append(el('p', 'home-empty', st.loading ? '読み込み中…' : 'まだグループがありません。グループを作って、招待リンクを友達に送ってみましょう。'));
+      if (!st.loading) { const make = el('button', 'home-group-action', '＋ グループを作る'); make.type = 'button'; make.addEventListener('click', () => G.create()); box.append(make); }
+      return;
+    }
+    const unread = id => window.TCGChat ? window.TCGChat.unreadFor(id) : 0;
+    const list = st.groups.slice().sort((a, b) => (unread(b.id) > 0) - (unread(a.id) > 0)).slice(0, 4);
+    for (const g of list) {
+      const row = el('button', 'home-group'); row.type = 'button';
+      row.addEventListener('click', () => G.open(g.id));
+      const n = unread(g.id), active = g.members.filter(m => !m.left_at).length;
+      const text = el('span', 'home-group-text');
+      text.append(el('strong', 'home-group-name', g.name), el('span', 'home-group-meta', n ? `新着メッセージ ${n}件` : `メンバー ${active}人`));
+      row.append(text);
+      if (n) row.append(el('span', 'group-unread', n > 99 ? '99+' : String(n)));
+      row.append(el('span', 'home-group-go', '›'));
+      box.append(row);
+    }
+  }
+  function render() { renderCollection(renderDecks()); renderGroups(); }
 
   window.TCGHome = { render };
   document.addEventListener('tcg:cards-loaded', render);
   document.addEventListener('tcg:data-synced', () => { if (document.body.classList.contains('home-mode')) render(); });
+  ['tcg:groups', 'tcg:unread', 'tcg:auth'].forEach(name => document.addEventListener(name, () => setTimeout(renderGroups, 0)));
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render); else render();
 })();

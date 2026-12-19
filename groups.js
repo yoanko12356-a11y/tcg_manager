@@ -11,7 +11,7 @@
     ['delete_messages', 'メッセージの削除']
   ];
   const $ = id => document.getElementById(id);
-  let user = null, authKnown = false, groups = [], currentId = null, loading = false, loadError = '', tab = 'chat';
+  let user = null, authKnown = false, groups = [], currentId = null, loading = false, loadError = '', menuOpen = false;
 
   // ---------- small DOM helpers ----------
   function el(tag, cls, text) {
@@ -69,6 +69,7 @@
       if (currentId && !groups.some(g => g.id === currentId)) currentId = null;
     } catch (e) { loadError = friendly(e); }
     loading = false; render();
+    document.dispatchEvent(new CustomEvent('tcg:groups', { detail: { groups } }));
   }
   async function rpc(name, args) {
     const client = await sb();
@@ -90,7 +91,7 @@
       return;
     }
     const current = groups.find(g => g.id === currentId);
-    if (!current) window.TCGChat?.close();
+    if (!current) { window.TCGChat?.close(); menuOpen = false; document.body.classList.remove('group-menu-open'); }
     root.append(current ? detail(current) : list());
   }
   function placeholder(text) {
@@ -116,7 +117,7 @@
     const grid = el('div', 'group-list');
     for (const g of groups) {
       const active = g.members.filter(m => !m.left_at);
-      const card = btn('', 'group-card', () => { currentId = g.id; tab = 'chat'; render(); window.scrollTo(0, 0); });
+      const card = btn('', 'group-card', () => { currentId = g.id; menuOpen = false; render(); window.scrollTo(0, 0); });
       const unread = window.TCGChat?.unreadFor(g.id) || 0;
       if (unread) card.append(el('span', 'group-unread', unread > 99 ? '99+' : String(unread)));
       const faces = el('div', 'group-card-faces');
@@ -135,28 +136,36 @@
     const head = el('div', 'group-head');
     const back = btn('〈', 'group-back', () => { currentId = null; render(); });
     back.setAttribute('aria-label', 'グループ一覧に戻る');
-    const title = el('h2', 'group-title', g.name);
-    head.append(back, title);
-    if (can(g, 'rename')) head.append(btn('名前を変更', 'group-link', () => openRename(g)));
+    const activeCount = g.members.filter(m => !m.left_at).length;
+    const title = el('div', 'group-head-title');
+    title.append(el('h2', 'group-title', g.name), el('span', 'group-head-meta', `メンバー ${activeCount}人`));
+    // The chat fills the page; members, invite and settings slide in from the side.
+    const menuBtn = btn('', 'group-menu-btn', () => setMenu(true));
+    menuBtn.setAttribute('aria-label', 'メンバー・招待・設定を開く'); menuBtn.setAttribute('aria-expanded', String(menuOpen)); menuBtn.setAttribute('aria-controls', 'group-drawer');
+    menuBtn.append(el('span', 'group-menu-icon'));
+    head.append(back, title, menuBtn);
     wrap.append(head);
+    wrap.classList.add('group-page-chat');
     if (loadError) wrap.append(el('p', 'group-error', loadError));
+    const box = el('div', 'group-chat');
+    wrap.append(box);
+    if (window.TCGChat) window.TCGChat.mount(box, g, { can: perm => can(g, perm) });
+    else box.append(el('p', 'group-note', 'チャットを読み込めませんでした。ページを再読み込みしてください。'));
 
-    // Tabs: チャット / メンバー・招待
-    const tabs = el('div', 'group-tabs'); tabs.setAttribute('role', 'tablist');
-    [['chat', 'チャット'], ['members', `メンバー・招待（${g.members.filter(m => !m.left_at).length}）`]].forEach(([key, label]) => {
-      const t = btn(label, 'group-tab', () => { if (tab !== key) { tab = key; render(); } });
-      t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', String(tab === key));
-      tabs.append(t);
-    });
-    wrap.append(tabs);
-    if (tab === 'chat') {
-      const box = el('div', 'group-chat');
-      wrap.append(box);
-      wrap.classList.add('group-page-chat');
-      if (window.TCGChat) window.TCGChat.mount(box, g, { can: perm => can(g, perm) });
-      else box.append(el('p', 'group-note', 'チャットを読み込めませんでした。ページを再読み込みしてください。'));
-      return wrap;
-    }
+    const backdrop = btn('', 'group-drawer-backdrop', () => setMenu(false));
+    backdrop.setAttribute('aria-label', 'メニューを閉じる'); backdrop.tabIndex = -1;
+    const drawer = el('aside', 'group-drawer'); drawer.id = 'group-drawer'; drawer.setAttribute('aria-label', 'メンバー・招待・設定');
+    const dhead = el('div', 'group-drawer-head');
+    const dtitle = el('div', 'group-drawer-title');
+    dtitle.append(el('strong', '', g.name));
+    if (can(g, 'rename')) dtitle.append(btn('グループ名を変更', 'group-link', () => openRename(g)));
+    const closeBtn = btn('×', 'group-drawer-close', () => setMenu(false)); closeBtn.setAttribute('aria-label', 'メニューを閉じる');
+    dhead.append(dtitle, closeBtn);
+    const side = el('div', 'group-drawer-body');
+    drawer.append(dhead, side);
+    wrap.append(backdrop, drawer);
+    wrap.classList.toggle('is-menu-open', menuOpen);
+    document.body.classList.toggle('group-menu-open', menuOpen);
 
     // Invite
     const invite = el('div', 'group-section');
@@ -173,7 +182,7 @@
       '招待を作り直しますか？', '今の招待リンクと招待コードは使えなくなります。すでに参加しているメンバーはそのままです。', '作り直す',
       async () => { await rpc('renew_invite', { gid: g.id }); await load(); })));
     invite.append(codeRow, inviteButtons);
-    wrap.append(invite);
+    side.append(invite);
 
     // Members
     const members = el('div', 'group-section');
@@ -199,7 +208,7 @@
       ul.append(li);
     }
     members.append(ul);
-    wrap.append(members);
+    side.append(members);
 
     // Leave / delete
     const danger = el('div', 'group-section group-danger-zone');
@@ -213,7 +222,7 @@
         `「${g.name}」を退会しますか？`, 'このグループが見えなくなります。これまでのメッセージは「退会したメンバー」として残ります。招待リンクがあれば、また参加できます。', '退会する',
         async () => { await rpc('leave_group', { gid: g.id }); currentId = null; await load(); })));
     }
-    wrap.append(danger);
+    side.append(danger);
     return wrap;
   }
 
@@ -403,5 +412,21 @@
   captureInviteLink();
   if (pendingCode() && document.readyState !== 'loading') resumeInvite();
   else if (pendingCode()) document.addEventListener('DOMContentLoaded', resumeInvite, { once: true });
-  window.TCGGroups = { reload: load, render };
+  function setMenu(open) {
+    menuOpen = open;
+    const page = document.querySelector('#group-root .group-page-chat');
+    if (page) page.classList.toggle('is-menu-open', open);
+    document.body.classList.toggle('group-menu-open', open);
+    const b = document.querySelector('#group-root .group-menu-btn');
+    if (b) b.setAttribute('aria-expanded', String(open));
+    if (open) document.querySelector('#group-drawer .group-drawer-close')?.focus();
+    else b?.focus();
+  }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && menuOpen && !document.querySelector('dialog[open]')) setMenu(false); });
+  // Used by the home screen.
+  function openGroup(id) {
+    if (typeof switchView === 'function') switchView('group');
+    if (groups.some(g => g.id === id)) { currentId = id; menuOpen = false; render(); window.scrollTo(0, 0); }
+  }
+  window.TCGGroups = { reload: load, render, open: openGroup, state: () => ({ user, authKnown, loading, loadError, groups }), create: () => { if (typeof switchView === 'function') switchView('group'); if (user) openCreate(); } };
 })();

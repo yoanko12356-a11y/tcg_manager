@@ -415,13 +415,14 @@
   // ---------- unread counts (group list and nav) ----------
   function emitUnread() {
     const total = Object.values(unread).reduce((a, b) => a + (b || 0), 0);
-    document.querySelectorAll('[data-tab="group"]').forEach(b => {
+    document.querySelectorAll('.header-nav-btn[data-tab="group"], .app-bottom-nav-btn[data-tab="group"]').forEach(b => {
       let dot = b.querySelector('.nav-unread');
       if (!total) { if (dot) dot.remove(); return; }
       if (!dot) { dot = el('span', 'nav-unread'); b.append(dot); }
       dot.textContent = total > 99 ? '99+' : String(total);
     });
     unreadListeners.forEach(fn => { try { fn(); } catch (e) { /* ignore */ } });
+    document.dispatchEvent(new CustomEvent('tcg:unread'));
   }
   async function refreshUnread() {
     if (!me) return;

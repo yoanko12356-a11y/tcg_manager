@@ -1,0 +1,246 @@
+/* Camera registration for the collection: point the phone camera at the card number in the
+   bottom-right corner (e.g. "DM24-RP1 12/77"); when it is read, that card gets +1 in the collection
+   at once (with an undo button). Text recognition runs on the device with Tesseract.js,
+   loaded only when the camera screen is first opened.
+   The matching part (TCGScanCore) has no DOM use and is tested in tests/scanner-core.test.cjs. */
+(function (root) {
+  'use strict';
+
+  // ---------- matching: OCR text -> card ----------
+  // Letters OCR often confuses with digits are folded the same way on both sides.
+  const FOLD = { O: '0', Q: '0', I: '1', L: '1', S: '5', B: '8', Z: '2' };
+  const fold = s => s.replace(/[OQILSBZ]/g, c => FOLD[c]);
+  const clean = s => String(s || '').normalize('NFKC').toUpperCase().replace(/[^A-Z0-9/]/g, '');
+  function codeOf(name) {
+    const m = String(name || '').match(/[(（]([^()（）]*)[)）]\s*$/);
+    return m ? m[1].trim() : '';
+  }
+  // Index: folded number part ("12/77") -> [{ set, num, card }]
+  function buildIndex(cards) {
+    const byNum = new Map();
+    for (const card of cards || []) {
+      const code = codeOf(card.name), space = code.indexOf(' ');
+      if (space < 0) continue;
+      const set = fold(clean(code.slice(0, space))), num = fold(clean(code.slice(space + 1)));
+      if (!set || !/\d/.test(num) || !num.includes('/') || num.startsWith('/') || num.endsWith('/')) continue;
+      if (!byNum.has(num)) byNum.set(num, []);
+      byNum.get(num).push({ set, num, card });
+    }
+    return byNum;
+  }
+  // Returns { cards: [...] } — one card when the reading is certain, several when it is ambiguous, none otherwise.
+  function match(index, text) {
+    const lines = String(text || '').split(/\n+/).map(l => fold(clean(l))).filter(l => l.includes('/'));
+    const found = new Map();
+    for (const line of lines) {
+      for (let i = line.indexOf('/'); i >= 0; i = line.indexOf('/', i + 1)) {
+        for (let a = 1; a <= 6 && i - a >= 0; a++) {
+          for (let b = 1; b <= 6 && i + b < line.length; b++) {
+            const num = line.slice(i - a, i + b + 1), hits = index.get(num);
+            if (!hits) continue;
+            for (const h of hits) if (line.includes(h.set + num)) found.set(h.card.name, { card: h.card, len: h.set.length + num.length });
+          }
+        }
+      }
+    }
+    if (!found.size) return { cards: [] };
+    // Prefer the longest code that fits (e.g. "...112/77" over "...12/77" read inside it).
+    const best = Math.max(...[...found.values()].map(f => f.len));
+    return { cards: [...found.values()].filter(f => f.len === best).map(f => f.card) };
+  }
+  const core = { buildIndex, match, codeOf, fold, clean };
+  root.TCGScanCore = core;
+  if (typeof module !== 'undefined' && module.exports) { module.exports = core; return; }
+  if (typeof document === 'undefined') return;
+
+  // ---------- camera screen ----------
+  const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
+  const $ = id => document.getElementById(id);
+  let index = null, worker = null, workerPromise = null, stream = null, running = false;
+  let lastSeen = '', streak = 0, lastAdded = { name: '', at: 0, cleared: true }, history = [];
+
+  function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  function loadScript(src) {
+    if (window.Tesseract) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script'); s.src = src; s.async = true;
+      s.onload = resolve; s.onerror = () => reject(new Error('文字を読む仕組みを読み込めませんでした。通信環境を確認してください。'));
+      document.head.append(s);
+    });
+  }
+  function getWorker() {
+    if (!workerPromise) {
+      workerPromise = loadScript(TESSERACT_URL).then(async () => {
+        const w = await window.Tesseract.createWorker('eng', 1);
+        await w.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-', tessedit_pageseg_mode: '6' });
+        worker = w; return w;
+      });
+      workerPromise.catch(() => { workerPromise = null; });
+    }
+    return workerPromise;
+  }
+  function ensureIndex() {
+    if (!index && typeof allCards !== 'undefined' && allCards.length) index = buildIndex(allCards);
+    return index;
+  }
+  document.addEventListener('tcg:cards-loaded', () => { index = null; });
+
+  function overlay() {
+    let box = $('scan-overlay');
+    if (box) return box;
+    box = el('div', 'scan-overlay'); box.id = 'scan-overlay'; box.hidden = true;
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'カメラでコレクションに登録');
+    const video = el('video', 'scan-video'); video.id = 'scan-video'; video.playsInline = true; video.muted = true; video.setAttribute('playsinline', '');
+    const top = el('div', 'scan-top');
+    const close = el('button', 'scan-close', '×'); close.type = 'button'; close.setAttribute('aria-label', '閉じる'); close.addEventListener('click', stop);
+    top.append(el('strong', '', 'カメラで登録'), close);
+    const frame = el('div', 'scan-frame'); frame.id = 'scan-frame';
+    const help = el('p', 'scan-help', 'カード右下の型番（例：DM24-RP1 12/77）を枠に合わせてください。読めたら自動でコレクションに1枚追加します。');
+    const status = el('p', 'scan-status'); status.id = 'scan-status';
+    const result = el('div', 'scan-result'); result.id = 'scan-result';
+    const log = el('div', 'scan-log'); log.id = 'scan-log';
+    const bottom = el('div', 'scan-bottom'); bottom.append(status, result, log);
+    box.append(video, frame, top, help, bottom);
+    document.body.append(box);
+    return box;
+  }
+  function setStatus(text, error) { const s = $('scan-status'); if (s) { s.textContent = text; s.classList.toggle('is-error', Boolean(error)); } }
+
+  async function start() {
+    const box = overlay();
+    box.hidden = false; document.body.classList.add('scan-open');
+    history = []; drawLog(); $('scan-result').replaceChildren();
+    lastSeen = ''; streak = 0; lastAdded = { name: '', at: 0, cleared: true };
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setStatus('この端末・ブラウザではカメラを使えません。', true); return; }
+    if (!ensureIndex()) { setStatus('カードデータを読み込み中です。少し待ってから開き直してください。', true); return; }
+    setStatus('カメラを起動しています…');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    } catch (e) {
+      setStatus(e && e.name === 'NotAllowedError' ? 'カメラの使用が許可されていません。ブラウザの設定でこのサイトのカメラを許可してください。' : 'カメラを起動できませんでした。', true);
+      return;
+    }
+    if (box.hidden) { stopStream(); return; }
+    const video = $('scan-video'); video.srcObject = stream;
+    try { await video.play(); } catch (e) { /* autoplay may need the tap that opened this screen; it already happened */ }
+    setStatus('読み取りの準備をしています（初回は数秒かかります）…');
+    try { await getWorker(); } catch (e) { setStatus(e.message, true); return; }
+    if (box.hidden) return;
+    setStatus('型番を枠に合わせてください');
+    running = true; loop();
+  }
+  function stopStream() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
+  function stop() {
+    running = false; stopStream();
+    const box = $('scan-overlay'); if (box) box.hidden = true;
+    document.body.classList.remove('scan-open');
+    if (history.length && typeof renderCollectionCards === 'function' && document.body.classList.contains('collection-mode')) renderCollectionCards();
+    window.TCGHome?.render?.();
+  }
+
+  // Crops the part of the video under the on-screen frame, enlarged and in gray, for the text reader.
+  function grab() {
+    const video = $('scan-video'), frame = $('scan-frame');
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return null;
+    const vr = video.getBoundingClientRect(), fr = frame.getBoundingClientRect();
+    const scale = Math.max(vr.width / vw, vr.height / vh); // object-fit: cover
+    const ox = (vr.width - vw * scale) / 2, oy = (vr.height - vh * scale) / 2;
+    const sx = (fr.left - vr.left - ox) / scale, sy = (fr.top - vr.top - oy) / scale;
+    const sw = fr.width / scale, sh = fr.height / scale;
+    const zoom = Math.min(3, Math.max(1, 900 / sw));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(sw * zoom); canvas.height = Math.round(sh * zoom);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.filter = 'grayscale(1) contrast(1.6)';
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+  async function loop() {
+    while (running) {
+      const started = Date.now();
+      try {
+        const canvas = grab();
+        if (canvas) { const { data } = await worker.recognize(canvas); handle(data.text); }
+      } catch (e) { /* skip this frame */ }
+      const wait = Math.max(120, 450 - (Date.now() - started));
+      await new Promise(r => setTimeout(r, wait));
+    }
+  }
+
+  // Two readings in a row must agree before a card is added; the same card is added again only
+  // after it has left the frame (so holding one card still does not keep adding it).
+  function handle(text) {
+    const { cards } = match(ensureIndex(), text);
+    if (cards.length !== 1) {
+      streak = 0; lastSeen = '';
+      if (!cards.length) { lastAdded.cleared = true; return; }
+      showChoices(cards); return;
+    }
+    const card = cards[0];
+    streak = card.name === lastSeen ? streak + 1 : 1; lastSeen = card.name;
+    if (streak < 2) return;
+    if (card.name === lastAdded.name && (!lastAdded.cleared || Date.now() - lastAdded.at < 1500)) return;
+    add(card, 1);
+    lastAdded = { name: card.name, at: Date.now(), cleared: false };
+  }
+  function collection() {
+    return typeof userCollection !== 'undefined' && typeof saveCollection === 'function' ? userCollection : null;
+  }
+  function add(card, delta) {
+    const map = collection(); if (!map) { setStatus('コレクションを保存できません。', true); return false; }
+    const before = Number(map[card.name]) || 0, n = Math.max(0, Math.min(999, before + delta));
+    if (n === 0) delete map[card.name]; else map[card.name] = n;
+    try { saveCollection(); }
+    catch (e) { if (before) map[card.name] = before; else delete map[card.name]; setStatus('保存できませんでした。' + (e.message || ''), true); return false; }
+    if (delta > 0) { history.unshift({ card, at: Date.now() }); navigator.vibrate?.(30); }
+    showAdded(card, n, delta);
+    drawLog();
+    return true;
+  }
+  function thumb(card) {
+    const img = el('img', 'scan-thumb'); img.alt = ''; img.src = card.image_url || '';
+    img.addEventListener('error', () => img.removeAttribute('src'), { once: true });
+    return img;
+  }
+  const title = card => String(card.name || '').replace(/[(（][^()（）]*[)）]\s*$/, '').trim();
+  function showAdded(card, n, delta) {
+    const box = $('scan-result'); box.replaceChildren(); box.dataset.choices = '';
+    const text = el('div', 'scan-result-text');
+    text.append(el('strong', '', title(card)), el('span', '', `${codeOf(card.name)}・コレクション ${n}枚`));
+    box.append(thumb(card), text);
+    if (delta > 0) {
+      const undo = el('button', 'scan-undo', '取り消し'); undo.type = 'button';
+      undo.addEventListener('click', () => {
+        const i = history.findIndex(h => h.card === card); if (i >= 0) history.splice(i, 1);
+        add(card, -1); setStatus(`${title(card)} の追加を取り消しました`);
+      });
+      box.append(undo);
+      setStatus(`追加しました：${title(card)}`);
+    }
+  }
+  function showChoices(cards) {
+    const box = $('scan-result'); if (box.dataset.choices === cards.map(c => c.name).join('|')) return;
+    box.replaceChildren(); box.dataset.choices = cards.map(c => c.name).join('|');
+    setStatus('同じ型番のカードが複数あります。登録するカードを選んでください。');
+    const list = el('div', 'scan-choices');
+    cards.slice(0, 6).forEach(card => {
+      const b = el('button', 'scan-choice'); b.type = 'button';
+      b.append(thumb(card), el('span', '', title(card)));
+      b.addEventListener('click', () => { box.dataset.choices = ''; add(card, 1); lastAdded = { name: card.name, at: Date.now(), cleared: false }; });
+      list.append(b);
+    });
+    box.append(list);
+  }
+  function drawLog() {
+    const log = $('scan-log'); if (!log) return;
+    log.replaceChildren();
+    if (!history.length) return;
+    log.append(el('span', 'scan-log-title', `この画面で追加：${history.length}枚`));
+  }
+
+  window.TCGScanner = { open: start, close: stop, _handle: handle, _ocr: async canvas => (await getWorker()).recognize(canvas) };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('scan-overlay') && !$('scan-overlay').hidden) stop(); });
+  function bind() { $('scan-open')?.addEventListener('click', start); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
+})(typeof window !== 'undefined' ? window : globalThis);
