@@ -140,3 +140,13 @@ test('dialog candidate toggle adds and removes; owned steppers stay hidden witho
  ui.get('deck-toggle-candidate').click();assert.equal(ui.get('deck-toggle-candidate').getAttribute('aria-pressed'),'true');assert.equal(ui.get('deck-candidates-count').textContent,'1');
  ui.get('deck-toggle-candidate').click();assert.equal(ui.get('deck-candidates-count').textContent,'0');
 });
+test('deck: add all cards to the collection adds the deck counts to what is owned',()=>{
+ const ui=setup();ui.nav('deck');ui.get('deck-create').click();const search=ui.get('deck-search-results').children[0].children[0];
+ for(let i=0;i<3;i++)drag(ui,search,ui.get('deck-copies'));
+ const name=ui.context.allCards.find(c=>'id:'+c.id===ui.get('deck-search-results').children[0].dataset.cardKey).name;ui.context.userCollection={[name]:1};ui.context.saveCollection=()=>ui.store.setItem('tcg_collection',JSON.stringify(ui.context.userCollection));
+ ui.setConfirm(true);ui.get('deck-to-collection').click();
+ assert.equal(JSON.parse(ui.store.getItem('tcg_collection'))[name],4);
+ assert.match(ui.get('deck-feedback').textContent,/3枚（1種類）/);
+ ui.setConfirm(false);ui.get('deck-to-collection').click();
+ assert.equal(JSON.parse(ui.store.getItem('tcg_collection'))[name],4);
+});

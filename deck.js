@@ -431,6 +431,21 @@
     catch (e) { feedback('保存できませんでした。' + e.message, true); }
     refreshOwned();
   }
+  // Adds every card in the deck to the collection: the deck's count is added to what is already owned.
+  function addDeckToCollection() {
+    const store = ownedStores().collection;
+    if (!draft || !store) return;
+    const counts = new Map();
+    for (const copy of draft.cards) { const card = resolved(copy.cardKey); if (card && card.name) counts.set(card.name, (counts.get(card.name) || 0) + 1); }
+    if (!counts.size) { feedback('デッキにカードがありません。', true); return; }
+    const total = [...counts.values()].reduce((a, b) => a + b, 0);
+    if (!window.confirm(`このデッキのカード ${total}枚（${counts.size}種類）をコレクションに足しますか？\n今の所持枚数に、デッキの枚数をそのまま足します。`)) return;
+    const before = { ...store.map };
+    for (const [name, n] of counts) store.map[name] = Math.min(999, (Number(store.map[name]) || 0) + n);
+    try { store.save(); feedback(`コレクションに${total}枚（${counts.size}種類）を登録しました。`); }
+    catch (e) { Object.keys(store.map).forEach(k => { if (!(k in before)) delete store.map[k]; }); Object.assign(store.map, before); feedback('保存できませんでした。' + e.message, true); }
+    refreshOwned();
+  }
   function changeQuantity(n) {
     if (!draft || !selected) return;
     const card = resolved(selected);
@@ -595,6 +610,7 @@
       $('deck-stats-toggle').setAttribute('aria-expanded', String(open));
       $('deck-stats').hidden = !open;
     });
+    $('deck-to-collection').addEventListener('click', addDeckToCollection);
     $('deck-tab-adopted').addEventListener('click', () => setPane('adopted'));
     $('deck-tab-catalog').addEventListener('click', () => setPane('catalog'));
     $('deck-header-save').addEventListener('click', save);
