@@ -12,6 +12,8 @@ import argparse, html, json, os, re, sys, time, unicodedata, urllib.error, urlli
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CARDS = os.path.join(ROOT, 'all_cards.json')
 OUT = os.path.join(ROOT, 'data', 'readings.json')
+# Progress is written here after every page (not committed); OUT is updated at the end of each run.
+WORK = os.path.join(ROOT, 'data', '.readings-progress.json')
 BASE = 'https://dmwiki.net/'
 DELAY = 3.0
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) TCG-Manager-reading-collector (+https://yoanko12356-a11y.github.io/tcg_manager/)'
@@ -89,18 +91,19 @@ def reading_from_page(page):
 
 
 def load():
-    if os.path.exists(OUT):
-        with open(OUT, encoding='utf-8') as f:
-            return json.load(f)
+    for path in (WORK, OUT):
+        if os.path.exists(path):
+            with open(path, encoding='utf-8') as f:
+                return json.load(f)
     return {'source': BASE, 'note': '読み仮名の出典：デュエル・マスターズ Wiki', 'readings': {}, 'not_found': [], 'no_ruby': []}
 
 
-def save(data):
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    tmp = OUT + '.tmp'
+def save(data, path=WORK):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=0, sort_keys=True)
-    os.replace(tmp, OUT)
+    os.replace(tmp, path)
 
 
 def main():
@@ -142,6 +145,7 @@ def main():
         save(data)
         if fetched % 200 == 0:
             print(f'  {fetched} pages, {len(data["readings"])} readings (last: {name} -> {data["readings"].get(name)})', flush=True)
+    save(data, OUT)
     print(f'done this run: readings={len(data["readings"])} not_found={len(data["not_found"])} no_ruby={len(data["no_ruby"])}', flush=True)
 
 
