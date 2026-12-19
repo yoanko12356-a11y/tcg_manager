@@ -723,7 +723,7 @@
 
   <main id="deck-view" aria-label="デッキメーカー">
     <section id="deck-list-view" aria-labelledby="deck-list-title">
-      <div class="deck-list-toolbar"><h2 id="deck-list-title">デッキ一覧</h2><button id="deck-create" class="deck-primary">＋ 新しいデッキ</button></div>
+      <div class="deck-list-toolbar"><h2 id="deck-list-title">デッキ一覧</h2><button id="deck-public-open" class="deck-secondary" type="button">みんなのデッキ</button><button id="deck-create" class="deck-primary">＋ 新しいデッキ</button></div>
       <p class="deck-local-note">このブラウザに保存したデッキです。</p>
       <p id="deck-storage-error" class="deck-error" role="alert" hidden></p>
       <div id="deck-list-grid" class="deck-list-grid"></div>
@@ -739,11 +739,13 @@
             <span class="deck-status-row"><span id="deck-state"></span><span id="deck-rule-alert" class="deck-rule-alert" hidden></span><span id="deck-save-state"></span></span>
             <button id="deck-stats-toggle" class="deck-stats-toggle" type="button" aria-expanded="true" aria-controls="deck-stats">分析</button>
             <button id="deck-to-collection" class="deck-stats-toggle" type="button" title="デッキのカードを、今の所持枚数にそのまま足します">コレクションに登録</button>
+            <span id="deck-share-bar" class="deck-share-bar"></span>
             <label class="deck-sort-label">並び替え：<select id="deck-sort"><option value="cost-asc">コスト順・低→高</option><option value="cost-desc">コスト順・高→低</option><option value="manual">追加順</option></select></label>
           </div>
           <section id="deck-stats" class="deck-stats" aria-label="デッキ分析"></section>
           <p id="deck-rule-warning" class="deck-rule-note">40枚未満・超過でも下書き保存できます。殿堂・同名制限・カード固有ルールは未判定です。</p>
           <div id="deck-copies" class="deck-copies" aria-label="デッキのカード一覧"></div>
+          <section id="deck-suggest-panel" class="deck-suggest-panel" aria-label="構築提案" hidden></section>
           <section id="deck-search-shelf" class="deck-search-shelf" aria-label="カード検索">
             <button id="deck-search-shelf-toggle" class="deck-candidates-toggle" type="button" aria-expanded="false" aria-controls="deck-search-shelf-body">カード検索<span class="deck-shelf-hint">長押しでデッキへドラッグ</span><span class="deck-candidates-caret" aria-hidden="true"></span></button>
             <div id="deck-search-shelf-body" class="deck-search-shelf-body" hidden></div>
@@ -801,6 +803,7 @@
   <script src="scanner.js"></script>
   <script src="chat.js"></script>
   <script src="groups.js"></script>
+  <script src="deck-share.js"></script>
   <script src="icons.js"></script>
   <script src="account.js"></script>
 </body>

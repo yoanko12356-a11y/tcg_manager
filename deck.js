@@ -41,6 +41,11 @@
     // Fade instead of clearing so the live-region text stays readable; errors stay longer.
     if (message) feedbackTimer = setTimeout(() => node.classList.add('is-faded'), error ? 6000 : 2500);
   }
+  // Tells other parts (deck sharing) that a deck was opened or saved.
+  function emit(name, detail) {
+    if (typeof CustomEvent !== 'function' || typeof document.dispatchEvent !== 'function') return;
+    try { document.dispatchEvent(new CustomEvent(name, { detail })); } catch (e) { /* a listener failing must not break the editor */ }
+  }
   function isDirty() { return draft && JSON.stringify(draft) !== savedSignature; }
   function updateSaveState() {
     const dirty = Boolean(isDirty());
@@ -164,6 +169,7 @@
     $('deck-reset-filters').click();
     feedback(''); setPane('adopted'); setCandidatesOpen(false); renderEditor();
     $('deck-name').focus();
+    emit('tcg:deck-opened', { deck: C.clone(draft), isNew: !deck });
   }
   function resolved(key) { return catalog.get(key) || draft.cardSnapshots[key] || C.candidates(draft).find(c => c.cardKey === key)?.snapshot; }
   function save() {
@@ -181,6 +187,8 @@
       draft = next; decks = current; loadedVersion = JSON.stringify(next); savedSignature = JSON.stringify(next);
       $('deck-name').value = name; renderEditor();
       feedback(C.status(next).isForty ? '保存しました。40枚です（殿堂などのルールは未検証）。' : '下書きとして保存しました。' + C.status(next).label);
+      emit('tcg:deck-saved', { deck: C.clone(next) });
+      return true;
     } catch (e) { feedback('保存できませんでした。編集中の内容はそのまま残っています。' + e.message, true); }
   }
   function renderEditor() {
@@ -704,6 +712,30 @@
     if (!e.detail || !e.detail.decks || draft) return;
     if (!$('deck-list-view').hidden) { loadStore(); renderList(); }
   });
-  window.TCGDeckUI = { beforeNavigation, openList, isEditing: () => Boolean(draft), setQuery, openDeck, createDeck };
+  // ---------- for deck sharing (deck-share.js) ----------
+  // Replaces a stored deck (e.g. a newer version saved by a co-editor). If it is open and has no
+  // unsaved changes, the editor shows the new version; with unsaved changes it is left alone.
+  function replaceStored(deck) {
+    try {
+      if (storageError) throw new Error(storageError);
+      const current = C.read(localStorage), i = current.findIndex(d => d.id === deck.id);
+      if (i < 0) current.push(deck); else current[i] = deck;
+      C.write(localStorage, current); window.TCGSync?.schedule(); decks = current;
+      if (draft && draft.id === deck.id && !isDirty()) {
+        draft = C.clone(deck); loadedVersion = JSON.stringify(deck); savedSignature = JSON.stringify(draft);
+        $('deck-name').value = draft.name; $('deck-sort').value = draft.sort; renderEditor();
+      } else if (!draft && !$('deck-list-view').hidden) renderList();
+      return true;
+    } catch (e) { feedback('デッキを更新できませんでした。' + e.message, true); return false; }
+  }
+  // Runs fn on the open deck (e.g. adopting a suggestion), then redraws.
+  function editDraft(fn) {
+    if (!draft) return false;
+    fn(draft, { C, resolved }); renderEditor(); return true;
+  }
+  function openStored(id) { const deck = (loadStore(), decks.find(d => d.id === id)); if (deck) { switchView('deck'); openEditor(deck); } return Boolean(deck); }
+  window.TCGDeckUI = { beforeNavigation, openList, isEditing: () => Boolean(draft), setQuery, openDeck, createDeck,
+    current: () => (draft ? C.clone(draft) : null), isDirty, save, replaceStored, editDraft, openStored, feedback,
+    stored: () => { try { return C.read(localStorage); } catch (e) { return []; } } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
