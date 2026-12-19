@@ -4,6 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>TCG Manager</title>
+  <meta name="description" content="デュエル・マスターズのカード検索・デッキ作成・コレクション管理と、仲間との共有ができる非公式ファンサービス。">
+  <link rel="icon" type="image/svg+xml" href="images/logo.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="images/icons/logo-192.png">
+  <link rel="apple-touch-icon" href="images/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="deck.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js"></script>
@@ -52,8 +56,8 @@
       </div>
 
       <!-- ユーザーアイコン -->
-      <button class="user-btn">
-        <img src="images/icon-user.svg" alt="ユーザー" class="user-icon">
+      <button class="user-btn" type="button" aria-label="アカウント・ログイン" aria-haspopup="dialog">
+        <img src="images/icon-user.svg" alt="" class="user-icon">
       </button>
     </div>
   </header>
@@ -764,10 +768,19 @@
     </div>
   </dialog>
 
+  <!-- アカウント（ログイン・ログアウト） -->
+  <dialog id="account-dialog" class="account-dialog" aria-labelledby="account-title">
+    <div class="account-head"><h2 id="account-title">アカウント</h2><button type="button" id="account-close" class="account-close" aria-label="閉じる">×</button></div>
+    <div id="account-body"></div>
+  </dialog>
+
+  <script src="supabase-config.js"></script>
+  <script src="cloud.js"></script>
   <script src="card-faces.js"></script>
   <script src="app.js"></script>
   <script src="deck-core.js"></script>
   <script src="deck.js"></script>
   <script src="home.js"></script>
+  <script src="account.js"></script>
 </body>
 </html>

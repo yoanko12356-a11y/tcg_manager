@@ -1,0 +1,107 @@
+/* Account dialog behind the header user icon: Google login / logout.
+   Logging in is optional; decks and collection stay on this device as before. */
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  let user = null, busy = false;
+
+  function displayName(u) {
+    const m = (u && u.user_metadata) || {};
+    return m.full_name || m.name || (u && u.email) || 'ログイン中';
+  }
+  function avatarUrl(u) {
+    const m = (u && u.user_metadata) || {};
+    return m.avatar_url || m.picture || '';
+  }
+
+  function renderHeader() {
+    const btn = document.querySelector('.user-btn'); if (!btn) return;
+    const icon = btn.querySelector('.user-icon');
+    btn.classList.toggle('is-signed-in', Boolean(user));
+    btn.setAttribute('aria-label', user ? `アカウント（${displayName(user)}）` : 'アカウント・ログイン');
+    const pic = avatarUrl(user);
+    if (icon) {
+      icon.src = user && pic ? pic : 'images/icon-user.svg';
+      icon.referrerPolicy = 'no-referrer';
+      icon.onerror = () => { icon.onerror = null; icon.src = 'images/icon-user.svg'; };
+    }
+  }
+
+  function renderDialog(message = '', isError = false) {
+    const body = $('account-body'); if (!body) return;
+    body.replaceChildren();
+    const msg = document.createElement('p');
+    msg.className = 'account-message' + (isError ? ' is-error' : '');
+    msg.setAttribute('role', 'status');
+    msg.textContent = message;
+    if (user) {
+      const who = document.createElement('div'); who.className = 'account-user';
+      const pic = avatarUrl(user);
+      if (pic) { const img = document.createElement('img'); img.src = pic; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.className = 'account-avatar'; who.append(img); }
+      const text = document.createElement('div');
+      const name = document.createElement('strong'); name.textContent = displayName(user);
+      const mail = document.createElement('span'); mail.textContent = user.email || '';
+      text.append(name, mail); who.append(text);
+      const note = document.createElement('p'); note.className = 'account-note';
+      note.textContent = 'グループ機能はこのアカウントで使えるようになります（準備中）。デッキやコレクションは、今はまだこの端末に保存されています。';
+      const out = document.createElement('button'); out.type = 'button'; out.className = 'account-secondary'; out.textContent = 'ログアウト';
+      out.addEventListener('click', logout);
+      body.append(who, note, out, msg);
+    } else {
+      const lead = document.createElement('p'); lead.className = 'account-note';
+      lead.textContent = 'ログインすると、グループ機能（準備中）が使えるようになります。ログインしなくても、これまでどおり使えます。';
+      const google = document.createElement('button'); google.type = 'button'; google.className = 'account-google';
+      google.innerHTML = '<svg viewBox="0 0 48 48" aria-hidden="true" width="20" height="20"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.8 6C12.3 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z"/><path fill="#FBBC05" d="M10.4 28.7c-.5-1.4-.8-2.9-.8-4.7s.3-3.3.8-4.7l-7.8-6C1 16.6 0 20.2 0 24s1 7.4 2.6 10.7l7.8-6z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.7-4.1-13.6-9.8l-7.8 6C6.6 42.6 14.6 48 24 48z"/></svg><span>Googleでログイン</span>';
+      google.addEventListener('click', loginGoogle);
+      google.disabled = busy;
+      body.append(lead, google, msg);
+    }
+    const links = document.createElement('p'); links.className = 'account-links';
+    links.innerHTML = '<a href="privacy.html">プライバシーポリシー</a><a href="terms.html">利用規約</a>';
+    body.append(links);
+  }
+
+  async function loginGoogle() {
+    if (busy) return;
+    busy = true; renderDialog('Googleのログイン画面へ移動しています…');
+    try { await window.TCGCloud.signInWithGoogle(); }
+    catch (e) { busy = false; renderDialog('ログインを始められませんでした。' + (e.message || ''), true); }
+  }
+  async function logout() {
+    try { await window.TCGCloud.signOut(); user = null; renderHeader(); renderDialog('ログアウトしました。'); }
+    catch (e) { renderDialog('ログアウトできませんでした。' + (e.message || ''), true); }
+  }
+
+  function open() {
+    const dialog = $('account-dialog'); if (!dialog) return;
+    renderDialog();
+    if (!dialog.open) dialog.showModal();
+  }
+
+  async function init() {
+    const btn = document.querySelector('.user-btn');
+    if (btn) btn.addEventListener('click', open);
+    $('account-close')?.addEventListener('click', () => $('account-dialog').close());
+    $('account-dialog')?.addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+    renderHeader();
+    if (!window.TCGCloud || !window.TCGCloud.hasAuthHint()) return;
+    // Returning from Google (or a saved login): restore the session.
+    const params = new URLSearchParams(location.search);
+    const authError = params.get('error_description');
+    try {
+      await window.TCGCloud.onAuthChange(u => { user = u; renderHeader(); if ($('account-dialog')?.open) renderDialog(); });
+      user = await window.TCGCloud.currentUser();
+      renderHeader();
+      if (params.has('code') || authError) {
+        history.replaceState(null, '', location.pathname);
+        if (authError) { open(); renderDialog('ログインできませんでした：' + authError, true); }
+        else if (user) { open(); renderDialog('ログインしました。'); }
+      }
+    } catch (e) {
+      if (authError || params.has('code')) { open(); renderDialog('ログインできませんでした。' + (e.message || ''), true); }
+    }
+  }
+
+  window.TCGAccount = { open, user: () => user };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
