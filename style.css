@@ -2003,3 +2003,36 @@ body.prices-off .card-price-info { display: none; }
 .home-group .group-unread { margin-left: 0; }
 .home-group-go { color: #94a3b8; font-size: 1.2rem; }
 .home-group-action { justify-self: start; border: 0; border-radius: 10px; background: #3f87a6; color: #fff; font: inherit; font-weight: 700; padding: 9px 16px; cursor: pointer; }
+
+/* ===== グループ：チャットを主役にして、メンバー・招待・設定は横から出すメニューに ===== */
+.group-head-title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.group-head-title .group-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-head-meta { font-size: .75rem; color: #64748b; }
+.group-menu-btn { width: 42px; height: 42px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.group-menu-btn:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.group-menu-icon, .group-menu-icon::before, .group-menu-icon::after { display: block; width: 20px; height: 2px; border-radius: 2px; background: #334155; position: relative; }
+.group-menu-icon::before, .group-menu-icon::after { content: ''; position: absolute; left: 0; }
+.group-menu-icon::before { top: -6px; }
+.group-menu-icon::after { top: 6px; }
+.group-page-chat .group-head { flex-wrap: nowrap; margin-bottom: 10px; }
+.group-drawer-backdrop { position: fixed; inset: 0; z-index: 3990; border: 0; padding: 0; background: rgba(15, 23, 42, .38); opacity: 0; pointer-events: none; transition: opacity .2s; }
+.group-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 4000; width: min(400px, 88vw); background: #f4f6f8; box-shadow: -8px 0 30px rgba(15, 23, 42, .18); transform: translateX(105%); transition: transform .25s ease; display: flex; flex-direction: column; visibility: hidden; }
+.is-menu-open .group-drawer { transform: none; visibility: visible; }
+.is-menu-open .group-drawer-backdrop { opacity: 1; pointer-events: auto; }
+.group-drawer-head { display: flex; align-items: flex-start; gap: 10px; padding: 16px 16px 12px; padding-top: calc(16px + env(safe-area-inset-top)); background: #fff; border-bottom: 1px solid #e2e8f0; }
+.group-drawer-title { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; flex: 1; min-width: 0; }
+.group-drawer-title strong { font-size: 1.05rem; overflow-wrap: anywhere; }
+.group-drawer-close { border: 0; background: none; font-size: 28px; line-height: 1; color: #64748b; cursor: pointer; padding: 0 4px; }
+.group-drawer-body { flex: 1; overflow-y: auto; padding: 12px 12px calc(24px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+.group-drawer-body .group-section { padding: 14px; }
+.group-drawer-body .group-member { flex-wrap: wrap; }
+body.group-mode.group-menu-open { overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .group-drawer, .group-drawer-backdrop { transition: none; } }
+@media (max-width: 768px) {
+  .chat { height: calc(100dvh - 52px - 84px - 70px - env(safe-area-inset-bottom)); }
+  body.is-typing .chat { height: calc(100dvh - 52px - 84px); }
+  .group-page-chat .group-head { margin-bottom: 8px; }
+}
+@media (min-width: 769px) {
+  .chat { height: calc(100vh - 175px); }
+}
