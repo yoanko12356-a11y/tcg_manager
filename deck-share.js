@@ -517,28 +517,21 @@
     const seq = ++panelSeq;
     const deck = UI()?.current(); const row = deck && shares.get(deck.id);
     if (!row || !user) { panel.hidden = true; panel.replaceChildren(); UI()?.setSuggestionCount?.(0); return; }
-    panel.hidden = false; panel.replaceChildren();
-    const head = el('div', 'suggest-head');
-    head.append(el('h3', '', 'みんなからの構築提案'));
-    if (row.role === 'owner') {
-      const lab = el('label', 'suggest-accept'); const c = el('input'); c.type = 'checkbox'; c.checked = row.accept_suggestions;
-      c.addEventListener('change', async () => {
-        try { await ensureShared(UI().current(), undefined, undefined, c.checked); } catch (e) { c.checked = !c.checked; UI().feedback(friendly(e), true); }
-      });
-      lab.append(c, el('span', '', '構築提案を受け付ける')); head.append(lab);
-    }
-    const list = el('div', 'suggest-list'); list.append(el('p', 'share-note', '読み込み中…'));
-    panel.append(head, list);
+    panel.hidden = false;
+    // One list with the shortlist (deck.js): open suggestions come first, past ones last behind a toggle.
+    // Whether suggestions are accepted is set in the deck list's ⋯ menu (公開範囲).
+    const list = el('div', 'suggest-list');
+    if (!panel.childElementCount) { list.append(el('p', 'share-note suggest-loading', '提案を読み込み中…')); panel.replaceChildren(list); }
     let items;
     try { items = await rpc('deck_suggestions_for', { deck_code: row.code }); }
-    catch (e) { if (seq === panelSeq) list.replaceChildren(el('p', 'share-note', friendly(e))); return; }
+    catch (e) { if (seq === panelSeq) { list.replaceChildren(el('p', 'share-note', friendly(e))); panel.replaceChildren(list); } return; }
     if (seq !== panelSeq) return;
     items = items || [];
+    const canDecide = row.role === 'owner' || row.role === 'editor';
     const open = items.filter(s => s.status === 'open'), decided = items.filter(s => s.status !== 'open');
     UI().setSuggestionCount?.(open.length);
     list.replaceChildren();
-    if (!open.length) list.append(el('p', 'share-note', row.accept_suggestions ? 'まだ提案はありません。リンクを見た人が「構築提案する」から送れます。' : '構築提案を受け付けていません。'));
-    open.forEach(s => list.append(suggestionNode(s, true)));
+    open.forEach(s => list.append(suggestionNode(s, canDecide)));
     // Past suggestions open and close by tapping their heading (remembered on this device).
     if (decided.length) {
       const shown = showDone();
@@ -548,8 +541,9 @@
       });
       toggle.setAttribute('aria-expanded', String(shown));
       list.append(toggle);
-      if (shown) decided.forEach(s => list.append(suggestionNode(s, false, true)));
+      if (shown) decided.forEach(s => list.append(suggestionNode(s, canDecide, true)));
     }
+    panel.replaceChildren(list);
   }
   // Card detail from a suggestion: in the editor the deck's own detail (adopt count, 採用候補,
   // collection / wanted list); elsewhere the regular card detail.
@@ -585,10 +579,8 @@
     node.append(flow);
     if (s.reason) node.append(el('p', 'suggest-reason', s.reason));
     const actions = el('div', 'suggest-actions');
-    if (canDecide) {
-      actions.append(btn('採用', 'share-primary', () => adopt(s)), btn('見送り', 'share-secondary', async () => {
-        try { await rpc('decide_suggestion', { sug_id: s.id, adopt: false }); drawPanel(); } catch (e) { UI().feedback(friendly(e), true); }
-      }));
+    if (canDecide && !past) {
+      actions.append(btn('採用', 'share-primary', () => adopt(s)), btn('見送り', 'share-secondary', () => decline(s)));
     } else if (s.mine && s.status === 'open') {
       actions.append(btn('取り下げる', 'share-secondary', async () => {
         try { await rpc('withdraw_suggestion', { sug_id: s.id }); node.remove(); } catch (e) { window.alert(friendly(e)); }
@@ -596,6 +588,9 @@
     } else {
       const when = s.decided_at ? `（${new Date(s.decided_at).getMonth() + 1}/${new Date(s.decided_at).getDate()}）` : '';
       actions.append(el('span', 'share-note suggest-status', (s.status === 'accepted' ? '採用済み' : s.status === 'declined' ? '見送り' : '返事待ち') + (s.status !== 'open' ? when : '')));
+      // A past decision can be changed: 見送り → 採用 puts the cards in; 採用 → 見送り takes them back out.
+      if (canDecide && past && s.status === 'declined') actions.append(btn('やっぱり採用', 'share-secondary suggest-redecide', () => adopt(s, true)));
+      if (canDecide && past && s.status === 'accepted') actions.append(btn('見送りに変更', 'share-secondary suggest-redecide', () => unadopt(s)));
     }
     node.append(actions);
     return node;
@@ -607,16 +602,36 @@
     if (key.startsWith('url:')) card.detail_url = key.slice(4); else if (key.startsWith('id:')) card.id = key.slice(3); else card.name = key.slice(5) || card.name;
     return card;
   }
-  async function adopt(s) {
+  async function decline(s) {
+    try { await rpc('decide_suggestion', { sug_id: s.id, adopt: false }); drawPanel(); } catch (e) { UI().feedback(friendly(e), true); }
+  }
+  // Undo an adopted suggestion: the IN cards come out of the deck and the OUT cards go back in.
+  async function unadopt(s) {
+    const ui = UI();
+    if (!window.confirm('この提案を見送りに変更しますか？\n提案で入れたカードをデッキから抜き、抜いたカードを戻します。')) return;
+    if (ui.isDirty() && !window.confirm('保存していない変更があります。まとめて保存しますか？')) return;
+    // The decision is changed on the server first, so the deck is only touched once that has worked.
+    try { await rpc('redecide_suggestion', { sug_id: s.id, adopt: false }); } catch (e) { ui.feedback(friendly(e), true); return; }
+    let missing = 0;
+    ui.editDraft((d, { C: core, resolved }) => {
+      (s.ins || []).forEach(o => { for (let i = 0; i < o.count; i++) { const copy = d.cards.findLast(c => c.cardKey === o.key); if (copy) core.remove(d, copy.id); else missing++; } });
+      (s.outs || []).forEach(o => { const card = cardFromKey(o.key, o, resolved); for (let i = 0; i < o.count; i++) core.add(d, card); });
+    });
+    ui.save();
+    ui.feedback(`${s.author_name || ''}さんの提案を見送りに変更し、デッキを戻しました。` + (missing ? `（入れたカードのうち${missing}枚はデッキにありませんでした）` : ''));
+    drawPanel();
+  }
+  async function adopt(s, redo) {
     const ui = UI();
     if (ui.isDirty() && !window.confirm('保存していない変更があります。提案を入れて、まとめて保存しますか？')) return;
+    if (redo) { try { await rpc('redecide_suggestion', { sug_id: s.id, adopt: true }); } catch (e) { ui.feedback(friendly(e), true); return; } }
     let missing = 0;
     ui.editDraft((d, { C: core, resolved }) => {
       (s.outs || []).forEach(o => { for (let i = 0; i < o.count; i++) { const copy = d.cards.findLast(c => c.cardKey === o.key); if (copy) core.remove(d, copy.id); else missing++; } });
       (s.ins || []).forEach(o => { const card = cardFromKey(o.key, o, resolved); for (let i = 0; i < o.count; i++) core.add(d, card); });
     });
-    if (!ui.save()) return;
-    try { await rpc('decide_suggestion', { sug_id: s.id, adopt: true }); } catch (e) { ui.feedback(friendly(e), true); }
+    if (!ui.save() && !redo) return;
+    if (!redo) { try { await rpc('decide_suggestion', { sug_id: s.id, adopt: true }); } catch (e) { ui.feedback(friendly(e), true); } }
     ui.feedback(`${s.author_name || ''}さんの提案を採用しました。` + (missing ? `（抜くカードのうち${missing}枚はデッキにありませんでした）` : ''));
     drawPanel();
   }
