@@ -656,6 +656,20 @@
               <tbody id="modal-card-specs"></tbody>
             </table>
           </div>
+          <div class="modal-own" id="modal-own" hidden>
+            <div class="modal-own-row" data-list="collection">
+              <span class="modal-own-label">コレクション</span>
+              <button type="button" class="modal-own-btn" data-step="-1" aria-label="コレクションから1枚減らす">−</button>
+              <span class="modal-own-count">0</span>
+              <button type="button" class="modal-own-btn add" data-step="1" aria-label="コレクションに1枚追加">＋</button>
+            </div>
+            <div class="modal-own-row" data-list="favorite">
+              <span class="modal-own-label">欲しいもの</span>
+              <button type="button" class="modal-own-btn" data-step="-1" aria-label="欲しいものリストから1枚減らす">−</button>
+              <span class="modal-own-count">0</span>
+              <button type="button" class="modal-own-btn add" data-step="1" aria-label="欲しいものリストに1枚追加">＋</button>
+            </div>
+          </div>
         </div>
           </div>
 
@@ -743,16 +757,19 @@
             <label class="deck-sort-label">並び替え：<select id="deck-sort"><option value="cost-asc">コスト順・低→高</option><option value="cost-desc">コスト順・高→低</option><option value="manual">追加順</option></select></label>
           </div>
           <section id="deck-stats" class="deck-stats" aria-label="デッキ分析"></section>
-          <p id="deck-rule-warning" class="deck-rule-note">40枚未満・超過でも下書き保存できます。殿堂・同名制限・カード固有ルールは未判定です。</p>
+          <p id="deck-rule-warning" class="deck-rule-note" hidden></p>
           <div id="deck-copies" class="deck-copies" aria-label="デッキのカード一覧"></div>
-          <section id="deck-suggest-panel" class="deck-suggest-panel" aria-label="構築提案" hidden></section>
           <section id="deck-search-shelf" class="deck-search-shelf" aria-label="カード検索">
             <button id="deck-search-shelf-toggle" class="deck-candidates-toggle" type="button" aria-expanded="false" aria-controls="deck-search-shelf-body">カード検索<span class="deck-shelf-hint">長押しでデッキへドラッグ</span><span class="deck-candidates-caret" aria-hidden="true"></span></button>
             <div id="deck-search-shelf-body" class="deck-search-shelf-body" hidden></div>
           </section>
-          <section id="deck-candidates" class="deck-candidates" aria-label="採用候補">
-            <button id="deck-candidates-toggle" class="deck-candidates-toggle" type="button" aria-expanded="false" aria-controls="deck-candidates-list">採用候補 <span id="deck-candidates-count" class="deck-candidates-count">0</span><span class="deck-candidates-caret" aria-hidden="true"></span></button>
-            <div id="deck-candidates-list" class="deck-candidates-list" hidden></div>
+          <!-- 採用候補: my shortlist and, for shared decks, build suggestions from others (deck-share.js) -->
+          <section id="deck-candidates" class="deck-candidates" aria-label="採用候補・構築提案">
+            <button id="deck-candidates-toggle" class="deck-candidates-toggle" type="button" aria-expanded="false" aria-controls="deck-candidates-body">採用候補 <span id="deck-candidates-count" class="deck-candidates-count">0</span><span id="deck-candidates-new" class="deck-candidates-new" hidden></span><span class="deck-candidates-caret" aria-hidden="true"></span></button>
+            <div id="deck-candidates-body" class="deck-candidates-body" hidden>
+              <div id="deck-candidates-list" class="deck-candidates-list"></div>
+              <section id="deck-suggest-panel" class="deck-suggest-panel" aria-label="構築提案" hidden></section>
+            </div>
           </section>
         </section>
         <aside id="deck-catalog" class="deck-catalog" aria-label="カード検索・追加">

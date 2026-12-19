@@ -91,7 +91,7 @@
   }
   function status(deck) {
     const n = deck.cards.length;
-    return { count: n, isForty: n === 40, excess: Math.max(0, n - 40), label: n === 40 ? '40枚・ルール未検証' : n > 40 ? `${n - 40}枚超過・下書き` : `あと${40 - n}枚・下書き` };
+    return { count: n, isForty: n === 40, excess: Math.max(0, n - 40), label: n === 40 ? '40枚' : n > 40 ? `${n - 40}枚超過・下書き` : `あと${40 - n}枚・下書き` };
   }
   function cover(deck) { return deck.cardSnapshots[deck.coverCardKey] || deck.cardSnapshots[deck.cards[0]?.cardKey] || null; }
   function validate(deck) {
@@ -133,5 +133,55 @@
     decks.forEach(validate);
     storage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: 1, decks }));
   }
-  return { STORAGE_KEY, id, cardKey, title, cost, snapshot, create, clone, count, add, remove, setQuantity, orderedCopies, heroes, isHero, toggleHero, candidates, isCandidate, toggleCandidate, status, cover, validate, read, write };
+  // ---------- live co-editing ----------
+  // Copies of each card, by card key.
+  function counts(deck) { const m = new Map(); for (const c of deck.cards || []) m.set(c.cardKey, (m.get(c.cardKey) || 0) + 1); return m; }
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  // Three-way merge of a shared deck: `base` is what both sides started from, `mine` has my edits,
+  // `theirs` is the newer saved version. Card counts add up both sides' changes (+2 and -1 → +1);
+  // for the name, sort and heroes my change wins only if I changed it. Never throws away a change.
+  function merge(base, mine, theirs) {
+    const out = clone(theirs);
+    out.cards = out.cards || []; out.cardSnapshots = out.cardSnapshots || {};
+    out.layout = out.layout || { order: [], positions: {} };
+    const b = counts(base), m = counts(mine), t = counts(theirs);
+    for (const key of new Set([...b.keys(), ...m.keys(), ...t.keys()])) {
+      const want = Math.max(0, (t.get(key) || 0) + (m.get(key) || 0) - (b.get(key) || 0));
+      let have = t.get(key) || 0;
+      while (have > want) { remove(out, out.cards.findLast(c => c.cardKey === key).id); have--; }
+      if (have < want) {
+        const used = new Set(out.cards.map(c => c.id));
+        const spare = (mine.cards || []).filter(c => c.cardKey === key && !used.has(c.id));
+        out.cardSnapshots[key] = (mine.cardSnapshots || {})[key] || (theirs.cardSnapshots || {})[key];
+        while (have < want) { const copyId = spare.length ? spare.shift().id : id(); out.cards.push({ id: copyId, cardKey: key }); out.layout.order.push(copyId); have++; }
+      }
+    }
+    const pick = field => (same(mine[field], base[field]) ? theirs[field] : mine[field]);
+    for (const field of ['name', 'sort', 'format']) if (pick(field) !== undefined) out[field] = pick(field);
+    const present = k => out.cards.some(c => c.cardKey === k);
+    const heroList = same(heroes(mine), heroes(base)) ? heroes(theirs) : heroes(mine);
+    if (Array.isArray(out.heroCardKeys) || Array.isArray(mine.heroCardKeys) || heroList.length) {
+      out.heroCardKeys = [...new Set(heroList)].filter(present); syncCover(out);
+    } else out.coverCardKey = null;
+    return out;
+  }
+  // What changed between two versions, for the "who did what" history: card count changes and a rename.
+  function changes(before, after) {
+    const b = counts(before), a = counts(after), cards = [];
+    for (const key of new Set([...b.keys(), ...a.keys()])) {
+      const d = (a.get(key) || 0) - (b.get(key) || 0);
+      if (d) cards.push({ key, name: title((after.cardSnapshots || {})[key] || (before.cardSnapshots || {})[key] || { name: '不明なカード' }), d });
+    }
+    const out = { cards };
+    if ((before.name || '') !== (after.name || '')) out.renamed = after.name || '';
+    return out;
+  }
+  function describeChange(change) {
+    const parts = [];
+    if (change && change.renamed) parts.push(`デッキ名を「${change.renamed}」に変更`);
+    for (const c of (change && change.cards) || []) parts.push(`${c.name}を${Math.abs(c.d)}枚${c.d > 0 ? '追加' : '削除'}`);
+    return parts.join('、');
+  }
+
+  return { STORAGE_KEY, id, cardKey, title, cost, snapshot, create, clone, count, add, remove, setQuantity, orderedCopies, heroes, isHero, toggleHero, candidates, isCandidate, toggleCandidate, status, cover, validate, read, write, merge, changes, describeChange };
 });

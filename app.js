@@ -1086,6 +1086,49 @@ function renderModalCardSpecs(card) {
   addRow('コスト', 'cost', '種族', 'race');
 }
 
+// Card detail: add to / remove from the collection and the wanted list.
+// Both lists are keyed by the catalog card name, so cards opened from chat or
+// shared decks are matched back to the catalog first.
+let modalOwnCardName = null;
+function renderModalOwnership(card) {
+  const box = document.getElementById('modal-own');
+  if (!box) return;
+  const name = card && card.name;
+  const known = name && (allCards.some(c => c.name === name));
+  modalOwnCardName = known ? name : null;
+  box.hidden = !known;
+  if (!known) return;
+  box.querySelectorAll('.modal-own-row').forEach(row => {
+    const list = row.dataset.list === 'favorite' ? userFavorite : userCollection;
+    const n = Number(list[name]) || 0;
+    row.querySelector('.modal-own-count').textContent = '×' + n;
+    row.querySelector('[data-step="-1"]').disabled = n <= 0;
+    row.classList.toggle('has', n > 0);
+  });
+}
+function stepModalOwnership(which, step) {
+  const name = modalOwnCardName;
+  if (!name) return;
+  const list = which === 'favorite' ? userFavorite : userCollection;
+  const n = Math.max(0, Math.min(999, (Number(list[name]) || 0) + step));
+  if (n > 0) list[name] = n; else delete list[name];
+  if (which === 'favorite') {
+    saveFavorite();
+    if (document.body.classList.contains('favorite-mode')) renderFavoriteCards();
+  } else {
+    saveCollection();
+    if (document.body.classList.contains('collection-mode')) renderCollectionCards();
+  }
+  document.dispatchEvent(new CustomEvent('tcg:lists-changed', { detail: { list: which, name } }));
+  renderModalOwnership({ name });
+}
+document.addEventListener('click', e => {
+  const btn = e.target.closest && e.target.closest('#modal-own .modal-own-btn');
+  if (!btn) return;
+  e.preventDefault();
+  stepModalOwnership(btn.closest('.modal-own-row').dataset.list, Number(btn.dataset.step));
+});
+
 function openCardModal(cardData) {
   if (!modal) return;
   
@@ -1101,6 +1144,7 @@ function openCardModal(cardData) {
   window.TCGCardFaces?.attach(document.getElementById('modal-card-img'), sourceCard);
   renderModalCardSpecs(sourceCard);
   renderModalCardText(sourceCard);
+  renderModalOwnership(sourceCard);
   
   // === ここからショップ情報を動的に組み立てるよ！ ===
   const cardName = cardData.name;

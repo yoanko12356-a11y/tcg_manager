@@ -1942,6 +1942,8 @@ body.prices-off .card-price-info { display: none; }
 .chat-text { margin: 0; white-space: pre-wrap; font-size: .93rem; line-height: 1.55; }
 .chat-text + .chat-cards { margin-top: 6px; }
 .chat-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; width: min(64vw, 330px); }
+.chat-make-deck { display: block; margin-top: 6px; padding: 6px 12px; border: 1px solid #3b82f6; border-radius: 999px; background: #fff; color: #1d4ed8; font-size: 0.8rem; font-weight: bold; cursor: pointer; }
+.chat-make-deck:hover { background: #eef4ff; }
 .chat-card { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: inherit; min-width: 0; }
 .chat-card img { width: 100%; aspect-ratio: 63/88; object-fit: contain; border-radius: 4px; background: #e2e8f0; }
 .chat-card-name { font-size: .68rem; line-height: 1.25; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2222,3 +2224,74 @@ body.deck-view-open { overflow: hidden; }
   .suggest-pick-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .suggest-step { width: 24px; height: 24px; }
 }
+
+/* Card detail: collection / wanted list steppers */
+.modal-own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.modal-own[hidden] { display: none; }
+.modal-own-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid #d6d6d6;
+  border-radius: 999px;
+  background: #fafafa;
+}
+.modal-own-row.has { border-color: #3b82f6; background: #eef4ff; }
+.modal-own-label { font-size: 0.8rem; font-weight: bold; color: #333; }
+.modal-own-count { min-width: 2.2em; text-align: center; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.modal-own-btn {
+  width: 28px;
+  height: 28px;
+  border: 1px solid #ccc;
+  border-radius: 50%;
+  background: #fff;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.modal-own-btn.add { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+.modal-own-btn:disabled { opacity: 0.35; cursor: default; }
+
+/* Live co-editing: who is here, saving state, history */
+.deck-live { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 0.78rem; color: #374151; }
+.deck-live-dot { width: 8px; height: 8px; border-radius: 50%; background: #9ca3af; flex-shrink: 0; }
+.deck-live-dot.is-online { background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18); }
+.deck-live-dot.is-saving { background: #3b82f6; animation: deck-live-pulse 1s ease-in-out infinite; }
+.deck-live-dot.is-error, .deck-live-dot.is-offline { background: #f59e0b; }
+@keyframes deck-live-pulse { 50% { opacity: 0.35; } }
+.deck-live-faces { display: inline-flex; }
+.deck-live-face { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; object-fit: cover; background: #dbeafe; color: #1d4ed8;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: bold; }
+.deck-live-face + .deck-live-face { margin-left: -6px; }
+.deck-live-face.is-more { background: #e5e7eb; color: #374151; }
+.deck-live-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 16em; }
+.deck-copy.is-live-changed { outline: 3px solid #f59e0b; outline-offset: -1px; border-radius: 6px; animation: deck-live-flash 2.5s ease-out; }
+@keyframes deck-live-flash { from { box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.45); } to { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); } }
+.deck-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow-y: auto; }
+.deck-history-item { padding: 8px 10px; border: 1px solid #e5e7eb; border-radius: 8px; }
+.deck-history-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.85rem; }
+.deck-history-head time { color: #6b7280; font-size: 0.75rem; }
+.deck-history-item p { margin: 4px 0 0; font-size: 0.85rem; color: #374151; }
+@media (max-width: 768px) { .deck-live-text { max-width: 9em; } }
+
+/* 採用候補 section: shortlist + build suggestions */
+.deck-candidates-body { max-height: 52vh; overflow-y: auto; }
+.deck-candidates-body[hidden] { display: none; }
+.deck-candidates-new { padding: 0 8px; border-radius: 10px; background: #f59e0b; color: #fff; font-size: 12px; line-height: 20px; font-weight: 700; }
+.deck-candidates-new[hidden] { display: none; }
+.deck-candidates-body .deck-suggest-panel { margin: 4px 0 8px; border-radius: 8px; }
+button.suggest-card { border: 0; background: none; padding: 14px 0 0; font: inherit; color: inherit; cursor: pointer; text-align: center; }
+button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px; }
+.suggest-head { flex-wrap: wrap; row-gap: 4px; }
+.suggest-done-head { margin: 14px 0 6px; font-size: 13px; color: #475569; }
+.suggest-item.is-past { opacity: .78; }
+.suggest-item.is-accepted .suggest-status { color: #15803d; font-weight: 700; }
+.suggest-item.is-declined .suggest-status { color: #64748b; font-weight: 700; }
+.suggest-list { flex-wrap: wrap; align-items: flex-start; }
+.suggest-list > .share-note, .suggest-list > .suggest-done-head { flex: 0 0 100%; }

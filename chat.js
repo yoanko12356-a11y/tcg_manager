@@ -74,6 +74,11 @@
     const snap = window.TCGDeckCore ? window.TCGDeckCore.snapshot(card) : {};
     openCardModal({ image: card.image_url || card.image || card.img || info.image || '', name: card.name, code: snap.product_code || info.code || '', price: '¥—', cardData: card });
   }
+  function makeDeck(infos) {
+    const cards = infos.map(findCard).filter(Boolean);
+    if (!cards.length) { window.alert('カードの情報を読み込めませんでした。少し待ってからもう一度押してください。'); return; }
+    window.TCGDeckUI.createDeckWith(cards);
+  }
   function cardTile(info, extra) {
     const tile = btn('', 'chat-card', () => openCard(info), `${info.name || 'カード'}の詳細`);
     const img = el('img'); img.alt = ''; img.loading = 'lazy';
@@ -249,6 +254,10 @@
         const cards = el('div', 'chat-cards');
         msg.cards.forEach(info => cards.append(cardTile(info)));
         bubble.append(cards);
+        if (window.TCGDeckUI && window.TCGDeckUI.createDeckWith) {
+          const label = msg.cards.length > 1 ? 'このカードたちでデッキを作る' : 'このカードでデッキを作る';
+          bubble.append(btn(label, 'chat-make-deck', () => makeDeck(msg.cards)));
+        }
       }
     }
     const meta = el('div', 'chat-meta');
@@ -268,7 +277,7 @@
     if (canRemove) {
       bubble.classList.add('chat-has-actions');
       bubble.tabIndex = 0;
-      const toggle = e => { if (e.target.closest('.chat-card')) return; chat.openActions = chat.openActions === msg.id ? null : msg.id; draw(); };
+      const toggle = e => { if (e.target.closest('.chat-card, .chat-make-deck')) return; chat.openActions = chat.openActions === msg.id ? null : msg.id; draw(); };
       bubble.addEventListener('click', toggle);
       bubble.addEventListener('keydown', e => { if (e.key === 'Enter') toggle(e); });
       if (chat.openActions === msg.id) {

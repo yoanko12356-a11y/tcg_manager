@@ -6,7 +6,8 @@
    - 「チャットに送る」 posts the link in a group chat, where it shows as a deck card.
    - 「みんなのデッキ」 lists public decks.
    The owner's deck stays in their own deck list; the shared copy follows it on every save. A save
-   carries the version it started from, so a co-editor's newer change is never overwritten silently. */
+   carries the version it started from, so a co-editor's newer change is never overwritten silently.
+   With co-editors, editing is live (supabase/006_deck_live.sql): see "live co-editing" below. */
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -68,12 +69,14 @@
     if (!user) return;
     try { (await rpc('my_shared_decks') || []).forEach(row => shares.set(localIdOf(row), row)); }
     catch (e) { /* not set up yet: sharing buttons explain when pressed */ }
+    UI()?.renderList?.();
     const cur = UI()?.current();
     if (cur) { drawBar(cur); drawPanel(); }
   }
 
   // ---------- keeping the shared copy in step ----------
   async function onOpened(deck) {
+    if (live && live.localId !== deck.id) stopLive();
     openShare = null; conflict = false; drawBar(deck); drawPanel();
     const row = shares.get(deck.id); if (!row) return;
     try {
@@ -89,12 +92,16 @@
         }
       }
       drawBar(UI().current()); drawPanel();
+      const now = shares.get(deck.id);
+      if (isLive(now) && UI().current()?.id === deck.id) startLive(deck.id, now);
     } catch (e) { if (/権限|見つから/.test(friendly(e))) { shares.delete(deck.id); drawBar(deck); } }
   }
   async function push(deck, base) {
     const row = shares.get(deck.id); if (!row) return;
     try {
-      const saved = await rpc('save_shared_deck', { sid: row.id, deck_name: deck.name, deck: sharable(deck), base_version: base });
+      const change = C().changes(serverDeck(row), sharable(deck));
+      const saved = await rpc('save_shared_deck', { sid: row.id, deck_name: deck.name, deck: sharable(deck), base_version: base,
+        change: hasChange(change) ? change : null, my_name: myName() });
       shares.set(deck.id, saved); setBase(deck.id, saved.version); openShare = saved; conflict = false;
     } catch (e) {
       if (isConflict(e)) { conflict = true; UI().feedback('ほかの人が先にこのデッキを更新しました。共有されているのは相手の内容のままです。「最新を読み込む」で相手の内容に切り替えられます。', true); }
@@ -103,6 +110,7 @@
     drawBar(UI().current());
   }
   async function onSaved(deck) {
+    if (live && live.localId === deck.id) { pushLive(deck); return; }
     if (!shares.has(deck.id)) return;
     const base = readBase()[deck.id] ?? shares.get(deck.id).version;
     await push(deck, base);
@@ -120,25 +128,230 @@
     } catch (e) { UI().feedback(friendly(e), true); }
   }
 
+
+  // ---------- live co-editing (supabase/006_deck_live.sql) ----------
+  // A shared deck with co-editors is edited live. The people editing it meet on a Realtime channel
+  // named by a secret key that only the owner and co-editors get: presence shows who has it open,
+  // and a "saved" message tells the others to load the new version. Every change is saved within
+  // about a second. A save based on an older version is refused by the server; the newer version is
+  // then merged with mine (card counts add up, nothing is dropped) and saved again. The deck itself
+  // is only ever read and written through the permission-checked functions.
+  const LIVE_DELAY = 800;
+  let live = null; // { localId, sid, key, channel, synced, version, seen, others, state, timer, saving, again, pullAgain, stopAfter }
+  const isLive = row => Boolean(row && row.live_key && (row.role === 'editor' || (row.editor_ids || []).length));
+  const serverDeck = row => ({ ...((row && row.data) || {}), name: row ? row.name : '' });
+  const hasChange = ch => Boolean(ch && (ch.cards.length || ch.renamed != null));
+  // What matters for the shared copy (not my 採用候補, ids or dates).
+  const shape = d => JSON.stringify([d.name, d.sort, d.format, d.coverCardKey ?? null, d.heroCardKeys ?? null,
+    (d.cards || []).map(c => c.id + ':' + c.cardKey), (d.layout && d.layout.order) || []]);
+  const openDeckFor = me => { const cur = UI()?.current(); return cur && cur.id === me.localId ? cur : null; };
+
+  async function startLive(localId, row, inStep) {
+    if (live && live.localId === localId && live.key === row.live_key) return;
+    stopLive();
+    const me = live = { localId, sid: row.id, code: row.code, key: row.live_key, synced: serverDeck(row), version: row.version,
+      seen: row.version, others: [], state: 'connecting' };
+    drawBar(UI().current());
+    // The merge needs to know which server version my copy is based on.
+    const base = readBase()[localId];
+    if (!inStep && base !== row.version) {
+      const cur = openDeckFor(me);
+      if (cur && base != null && !UI().isDirty()) { UI().applyMerged(localFrom(row, cur, localId)); setBase(localId, row.version); }
+      else if (cur) pushLive(cur);
+    } else setBase(localId, row.version);
+    try {
+      const c = await window.TCGCloud.client();
+      if (live !== me) return;
+      const ch = c.channel('deck-live:' + row.live_key, { config: { presence: { key: user.id }, broadcast: { self: false } } });
+      me.channel = ch;
+      ch.on('presence', { event: 'sync' }, () => { if (live === me) { me.others = othersFrom(ch.presenceState()); drawBar(UI().current()); } });
+      ch.on('broadcast', { event: 'saved' }, m => { if (live === me && m.payload && m.payload.version > me.version) pull(); });
+      ch.on('broadcast', { event: 'rekey' }, () => { if (live === me) pull(); });
+      ch.subscribe(status => {
+        if (live !== me) return;
+        me.state = status === 'SUBSCRIBED' ? 'online' : 'offline';
+        if (status === 'SUBSCRIBED') { ch.track({ name: myName(), avatar: myAvatar() }).catch(() => {}); pull(); }
+        drawBar(UI().current());
+      });
+    } catch (e) { me.state = 'offline'; drawBar(UI().current()); }
+  }
+  // Sends "rekey" on a channel I am not on (the deck is not open in my editor).
+  async function notifyOld(key) {
+    try {
+      const c = await window.TCGCloud.client();
+      const ch = c.channel('deck-live:' + key, { config: { broadcast: { self: false } } });
+      ch.subscribe(status => {
+        if (status !== 'SUBSCRIBED') return;
+        ch.send({ type: 'broadcast', event: 'rekey', payload: {} }).catch(() => {}).finally(() => setTimeout(() => c.removeChannel(ch), 1000));
+      });
+    } catch (e) { /* they will notice on their next save */ }
+  }
+  function stopLive() {
+    const me = live; if (!me) return;
+    if (me.saving) { me.stopAfter = true; return; }
+    live = null; clearTimeout(me.timer);
+    if (me.channel) window.TCGCloud.client().then(c => c.removeChannel(me.channel)).catch(() => {});
+  }
+  function othersFrom(state) {
+    const out = [];
+    for (const [uid, metas] of Object.entries(state || {})) {
+      const m = metas && metas[0];
+      if (uid !== (user && user.id) && m) out.push({ uid, name: m.name || 'メンバー', avatar: m.avatar || null });
+    }
+    return out;
+  }
+
+  // Someone else saved: load their version and keep whatever I have not saved yet.
+  async function pull() {
+    const me = live; if (!me) return;
+    if (me.saving) { me.pullAgain = true; return; }
+    let fresh;
+    const dropped = () => {
+      stopLive(); shares.delete(me.localId); setBase(me.localId, null);
+      UI().feedback('このデッキの共同編集から外れたか、共有が終わりました。手元のデッキはそのまま残っています。', true); drawBar(UI().current()); drawPanel();
+    };
+    try { fresh = await rpc('get_shared_deck', { deck_code: me.code }); }
+    catch (e) { if (live === me && /権限|見つから/.test(friendly(e))) dropped(); return; }
+    if (live !== me) return;
+    // Still able to view it (link / group deck) but no longer a co-editor.
+    if (fresh.role !== 'owner' && fresh.role !== 'editor') { dropped(); return; }
+    if (me.saving) { me.pullAgain = true; return; }
+    const mine = applyRemote(me, fresh);
+    if (!isLive(fresh)) { stopLive(); drawBar(UI().current()); return; }
+    if (fresh.live_key !== me.key) { live = null; if (me.channel) window.TCGCloud.client().then(c => c.removeChannel(me.channel)).catch(() => {}); startLive(me.localId, fresh, true); return; }
+    if (mine) pushLive(mine);
+  }
+  // Brings fresh into my copy. Returns my merged deck when it still has changes to save.
+  function applyRemote(me, fresh) {
+    shares.set(me.localId, fresh); openShare = fresh;
+    if (fresh.version === me.version) { drawBar(UI().current()); return null; }
+    const theirs = serverDeck(fresh), cur = openDeckFor(me);
+    const changedKeys = C().changes(me.synced, theirs).cards.map(c => c.key);
+    let result = null;
+    if (cur) {
+      const mine = sharable(cur), mineChanged = shape(mine) !== shape(me.synced);
+      const data = mineChanged ? C().merge(me.synced, mine, theirs) : theirs;
+      const merged = localFrom({ ...fresh, name: data.name, data }, cur, me.localId);
+      UI().applyMerged(merged);
+      if (mineChanged) result = UI().current();
+    } else {
+      const stored = UI().stored().find(d => d.id === me.localId);
+      UI().replaceStored(localFrom(fresh, stored, me.localId));
+    }
+    setBase(me.localId, fresh.version); me.synced = theirs; me.version = fresh.version;
+    announce(me, fresh); flash(changedKeys); drawBar(UI().current()); drawPanel();
+    return result;
+  }
+  function announce(me, row) {
+    const news = (row.activity || []).filter(a => a.version > me.seen && a.by !== (user && user.id));
+    me.seen = Math.max(me.seen, row.version);
+    const last = news[news.length - 1];
+    if (last) UI().feedback(`${last.name}さん：${C().describeChange(last) || 'デッキを編集'}` + (news.length > 1 ? `（ほか${news.length - 1}件）` : ''));
+  }
+  function flash(keys) {
+    const grid = $('deck-copies'); if (!grid || !keys.length) return;
+    keys.forEach(k => grid.querySelectorAll(`.deck-copy[data-card-key="${CSS.escape(k)}"]`).forEach(t => {
+      t.classList.add('is-live-changed'); setTimeout(() => t.classList.remove('is-live-changed'), 2500);
+    }));
+  }
+
+  // My change: saved automatically shortly after the last edit.
+  function autoSave() {
+    const ui = UI(); if (!live || !ui.isDirty()) return;
+    if (!String(($('deck-name') || {}).value || '').trim()) return;
+    ui.save({ quiet: true });
+  }
+  async function pushLive(deck) {
+    const me = live; if (!me) return;
+    if (me.saving) { me.again = true; return; }
+    me.saving = true; drawBar(UI().current());
+    try {
+      for (let attempt = 0; attempt < 4 && live === me; attempt++) {
+        const mine = sharable(openDeckFor(me) || deck);
+        if (shape(mine) === shape(me.synced) && mine.name === me.synced.name) break;
+        const change = C().changes(me.synced, mine);
+        try {
+          const saved = await rpc('save_shared_deck', { sid: me.sid, deck_name: mine.name, deck: mine, base_version: me.version,
+            change: hasChange(change) ? change : null, my_name: myName() });
+          me.synced = serverDeck(saved); me.version = saved.version; me.seen = Math.max(me.seen, saved.version);
+          shares.set(me.localId, saved); openShare = saved; setBase(me.localId, saved.version);
+          if (me.channel) me.channel.send({ type: 'broadcast', event: 'saved', payload: { version: saved.version } }).catch(() => {});
+          me.error = false;
+          break;
+        } catch (e) {
+          if (!isConflict(e)) { me.error = true; UI().feedback('共有中のデッキに反映できませんでした。' + friendly(e), true); break; }
+          const fresh = await rpc('get_shared_deck', { deck_code: me.code });
+          if (live !== me) break;
+          applyRemote(me, fresh);
+        }
+      }
+    } catch (e) { me.error = true; UI().feedback('共有中のデッキに反映できませんでした。' + friendly(e), true); }
+    finally { me.saving = false; }
+    if (me.stopAfter) { me.stopAfter = false; stopLive(); return; }
+    if (live !== me) return;
+    drawBar(UI().current());
+    if (me.again) { me.again = false; const cur = openDeckFor(me); if (cur) pushLive(cur); }
+    if (me.pullAgain) { me.pullAgain = false; pull(); }
+  }
+  document.addEventListener('tcg:deck-edited', e => {
+    if (!live || !e.detail || !e.detail.dirty || !openDeckFor(live)) return;
+    clearTimeout(live.timer); live.timer = setTimeout(autoSave, LIVE_DELAY);
+  });
+  document.addEventListener('tcg:deck-closed', () => stopLive());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && live) pull(); });
+
+  function face(p, cls) {
+    if (p.avatar) { const img = el('img', cls); img.src = p.avatar; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.title = p.name; return img; }
+    const n = el('span', cls + ' is-letter', String(p.name || '?').charAt(0)); n.title = p.name; return n;
+  }
+  function liveNode() {
+    const box = el('span', 'deck-live');
+    const state = live.saving ? 'saving' : live.error ? 'error' : live.state;
+    box.append(el('span', 'deck-live-dot is-' + state));
+    const faces = el('span', 'deck-live-faces');
+    live.others.slice(0, 4).forEach(p => faces.append(face(p, 'deck-live-face')));
+    if (live.others.length > 4) faces.append(el('span', 'deck-live-face is-more', '+' + (live.others.length - 4)));
+    const names = live.others.map(p => p.name);
+    const text = state === 'connecting' ? '接続中…' : state === 'offline' ? 'オフライン（つながると反映されます）'
+      : names.length ? `${names.slice(0, 2).map(n => n + 'さん').join('・')}${names.length > 2 ? ` ほか${names.length - 2}人` : ''}が編集中`
+      : '共同編集：いまはあなただけ';
+    box.append(faces, el('span', 'deck-live-text', text + (state === 'saving' ? '・保存中…' : '')));
+    box.append(btn('履歴', 'deck-share-btn deck-live-history', openHistory, '変更履歴'));
+    return box;
+  }
+  function ago(iso) {
+    const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+    if (s < 60) return 'たった今'; if (s < 3600) return Math.floor(s / 60) + '分前'; if (s < 86400) return Math.floor(s / 3600) + '時間前';
+    const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}`;
+  }
+  function openHistory() {
+    const cur = UI().current(); const row = cur && shares.get(cur.id); if (!row) return;
+    const { d, body } = dialog('deck-history-dialog', '変更履歴');
+    const items = (row.activity || []).slice().reverse();
+    if (!items.length) body.append(el('p', 'share-note', 'まだ記録された変更はありません。'));
+    const list = el('ol', 'deck-history');
+    items.forEach(a => {
+      const li = el('li', 'deck-history-item');
+      const head = el('div', 'deck-history-head');
+      head.append(el('strong', '', a.by === (user && user.id) ? 'あなた' : `${a.name}さん`), el('time', '', ago(a.at)));
+      li.append(head, el('p', '', C().describeChange(a) || '並び順などを変更'));
+      list.append(li);
+    });
+    body.append(list);
+    if (!d.open) d.showModal();
+  }
+
   // ---------- editor toolbar ----------
   function drawBar(deck) {
     const bar = $('deck-share-bar'); if (!bar) return;
     bar.replaceChildren();
     if (!deck) return;
-    if (!user) { bar.append(btn('共有', 'deck-share-btn', () => window.TCGAccount?.open(), 'ログインすると共有できます')); return; }
+    // Sharing settings live in the deck list's 「⋯」 menu; the editor only shows the live state.
+    if (!user) return;
     const row = shares.get(deck.id);
-    if (row && row.role === 'editor') {
-      bar.append(el('span', 'deck-share-note', `共同編集中（${row.owner_name || '持ち主'}さんのデッキ）`));
-      bar.append(btn('リンクをコピー', 'deck-share-btn', e => copy(deckUrl(row.code), e.currentTarget)));
-    } else {
-      const vis = btn(`公開範囲：${row ? VIS[row.visibility] : '自分だけ'}`, 'deck-share-btn deck-share-vis', () => openShareDialog());
-      vis.append(el('span', 'deck-share-caret', '▼'));
-      const n = row ? (row.editor_ids || []).length : 0;
-      const co = btn(n ? `共同編集 ${n}人` : '共同編集', 'deck-share-btn', () => openEditorsDialog());
-      co.append(el('span', 'deck-share-caret', '▼'));
-      bar.append(vis, co);
-    }
-    if (conflict) bar.append(btn('最新を読み込む', 'deck-share-btn is-warn', loadLatest));
+    if (row && row.role === 'editor') bar.append(el('span', 'deck-share-note', `共同編集中（${row.owner_name || '持ち主'}さんのデッキ）`));
+    if (live && live.localId === deck.id) bar.append(liveNode());
+    else if (conflict) bar.append(btn('最新を読み込む', 'deck-share-btn is-warn', loadLatest));
   }
   async function copy(text, button) {
     try { await navigator.clipboard.writeText(text); } catch (e) { window.prompt('リンクをコピーしてください', text); return; }
@@ -146,16 +359,17 @@
   }
 
   // Makes sure the deck is saved and shared (creating a private share when needed).
-  async function ensureShared(vis, groups, accept) {
-    const ui = UI();
-    if (ui.isDirty() && !ui.save()) throw new Error('先にデッキを保存してください。');
-    const deck = ui.current(), prev = shares.get(deck.id);
+  async function ensureShared(deck, vis, groups, accept) {
+    const ui = UI(), open = ui.current();
+    if (open && open.id === deck.id) { if (ui.isDirty() && !ui.save()) throw new Error('先にデッキを保存してください。'); deck = ui.current(); }
+    const prev = shares.get(deck.id);
     const row = await rpc('share_deck', { my_deck_id: deck.id, deck_name: deck.name, deck: sharable(deck),
       vis: vis || (prev ? prev.visibility : 'private'), groups: groups || (prev ? prev.group_ids : []),
       accept: accept ?? (prev ? prev.accept_suggestions : true), my_name: myName(), my_avatar: myAvatar() });
     shares.set(deck.id, row);
     if (!prev) setBase(deck.id, row.version);
     else if (readBase()[deck.id] == null) setBase(deck.id, row.version);
+    UI().renderList?.();
     return row;
   }
 
@@ -170,8 +384,10 @@
     return { d, body, msg: (text, error) => { msg.textContent = text || ''; msg.classList.toggle('is-error', Boolean(error)); } };
   }
 
-  function openShareDialog() {
-    const deck = UI().current(); if (!deck) return;
+  const findDeck = id => { const cur = UI().current(); return cur && cur.id === id ? cur : UI().stored().find(d => d.id === id); };
+  function afterChange(deck) { const cur = UI().current(); if (cur && cur.id === deck.id) { drawBar(cur); drawPanel(); } UI().renderList?.(); }
+  function openShareDialog(deckId) {
+    const deck = findDeck(deckId); if (!deck) return;
     const row = shares.get(deck.id);
     const { d, body, msg } = dialog('deck-share-dialog', 'デッキの公開範囲');
     const groups = myGroups();
@@ -201,8 +417,8 @@
     const save = btn('保存', 'share-primary', async () => {
       save.disabled = true; msg('保存しています…');
       try {
-        const r = await ensureShared(vis, vis === 'groups' ? [...chosen] : (row ? row.group_ids.filter(id => chosen.has(id)) : []), accept.checked);
-        msg('保存しました。'); drawBar(UI().current()); drawPanel(); openShareDialog(); $('deck-share-dialog').querySelector('.share-msg').textContent = r.visibility === 'private' ? '保存しました。' : '保存しました。リンクを送って共有できます。';
+        const r = await ensureShared(deck, vis, vis === 'groups' ? [...chosen] : (row ? row.group_ids.filter(id => chosen.has(id)) : []), accept.checked);
+        msg('保存しました。'); afterChange(deck); openShareDialog(deck.id); $('deck-share-dialog').querySelector('.share-msg').textContent = r.visibility === 'private' ? '保存しました。' : '保存しました。リンクを送って共有できます。';
       } catch (e) { msg(friendly(e), true); }
       save.disabled = false;
     });
@@ -219,7 +435,7 @@
         const sel = el('select'); groups.forEach(g => { const o = el('option', '', g.name); o.value = g.id; sel.append(o); });
         chatRow.append(sel, btn('チャットに送る', 'share-secondary', async e => {
           const b = e.currentTarget; b.disabled = true;
-          try { await sendToChat(sel.value); msg('チャットに送りました。'); }
+          try { await sendToChat(sel.value, deck); msg('チャットに送りました。'); }
           catch (err) { msg(friendly(err), true); }
           b.disabled = false;
         }));
@@ -228,24 +444,28 @@
       }
       body.append(btn('共有をやめる', 'share-danger', async () => {
         if (!window.confirm('共有をやめますか？リンクは使えなくなり、届いた構築提案も消えます。あなたのデッキはそのまま残ります。')) return;
-        try { await rpc('unshare_deck', { sid: row.id }); shares.delete(deck.id); setBase(deck.id, null); d.close(); drawBar(UI().current()); drawPanel(); UI().feedback('共有をやめました。'); }
+        try {
+          await rpc('unshare_deck', { sid: row.id }); shares.delete(deck.id); setBase(deck.id, null); d.close();
+          if (live && live.localId === deck.id) stopLive();
+          afterChange(deck); UI().feedback('共有をやめました。');
+        }
         catch (e) { msg(friendly(e), true); }
       }));
     }
     if (!d.open) d.showModal();
   }
 
-  async function sendToChat(gid) {
-    const deck = UI().current(); let row = shares.get(deck.id);
-    if (!row || row.visibility === 'private') row = await ensureShared('groups', [gid]);
-    else if (row.visibility === 'groups' && !row.group_ids.includes(gid)) row = await ensureShared('groups', [...row.group_ids, gid]);
-    else if (UI().isDirty()) await ensureShared();
+  async function sendToChat(gid, deck) {
+    let row = shares.get(deck.id);
+    if (!row || row.visibility === 'private') row = await ensureShared(deck, 'groups', [gid]);
+    else if (row.visibility === 'groups' && !row.group_ids.includes(gid)) row = await ensureShared(deck, 'groups', [...row.group_ids, gid]);
+    else if (UI().current()?.id === deck.id && UI().isDirty()) await ensureShared(deck);
     await rpc('send_message', { gid, cid: uuid(), msg: `デッキ「${row.name}」を共有しました\n${deckUrl(row.code)}`, attached: [] });
-    drawBar(UI().current());
+    afterChange(deck);
   }
 
-  function openEditorsDialog() {
-    const deck = UI().current(); if (!deck) return;
+  function openEditorsDialog(deckId) {
+    const deck = findDeck(deckId); if (!deck) return;
     const row = shares.get(deck.id);
     const { d, body, msg } = dialog('deck-editors-dialog', '共同編集');
     body.append(el('p', 'share-note', '選んだ人は、このデッキを一緒に編集できます。同じグループのメンバーから選べます。'));
@@ -266,9 +486,19 @@
     const save = btn('保存', 'share-primary', async () => {
       save.disabled = true; msg('保存しています…');
       try {
-        const r0 = row || await ensureShared('private', []);
+        const r0 = row || await ensureShared(deck, 'private', []);
         const r = await rpc('set_deck_editors', { sid: r0.id, editors: [...chosen] });
-        shares.set(deck.id, { ...shares.get(deck.id), ...r }); msg('保存しました。'); drawBar(UI().current());
+        shares.set(deck.id, { ...shares.get(deck.id), ...r }); msg('保存しました。');
+        // Removing someone changes the key: tell whoever is on the old channel to fetch the new one
+        // (a removed person gets refused and stops).
+        const oldKey = row && row.live_key;
+        if (oldKey && oldKey !== r.live_key) {
+          if (live && live.key === oldKey && live.channel) live.channel.send({ type: 'broadcast', event: 'rekey', payload: {} }).catch(() => {});
+          else notifyOld(oldKey);
+        }
+        const editing = UI().current()?.id === deck.id;
+        if (editing && isLive(r)) startLive(deck.id, shares.get(deck.id), true); else if (live && live.localId === deck.id) stopLive();
+        afterChange(deck);
         if (chosen.size) body.append(el('p', 'share-note', 'デッキのリンクを相手に送ってください。開いて「編集する」を押すと、相手のデッキ一覧に入ります。'));
       } catch (e) { msg(friendly(e), true); }
       save.disabled = false;
@@ -278,34 +508,59 @@
   }
 
   // ---------- 構築提案 panel in the editor ----------
+  // Build suggestions sit in the 採用候補 section (below the card search), after my own shortlist.
+  const DONE_KEY = 'tcg_deck_suggest_show_done_v1';
+  const showDone = () => { try { return localStorage.getItem(DONE_KEY) === '1'; } catch (e) { return false; } };
+  let panelSeq = 0;
   async function drawPanel() {
     const panel = $('deck-suggest-panel'); if (!panel) return;
+    const seq = ++panelSeq;
     const deck = UI()?.current(); const row = deck && shares.get(deck.id);
-    if (!row || !user) { panel.hidden = true; panel.replaceChildren(); return; }
+    if (!row || !user) { panel.hidden = true; panel.replaceChildren(); UI()?.setSuggestionCount?.(0); return; }
     panel.hidden = false; panel.replaceChildren();
     const head = el('div', 'suggest-head');
-    head.append(el('h3', '', '構築提案'));
+    head.append(el('h3', '', 'みんなからの構築提案'));
     if (row.role === 'owner') {
       const lab = el('label', 'suggest-accept'); const c = el('input'); c.type = 'checkbox'; c.checked = row.accept_suggestions;
       c.addEventListener('change', async () => {
-        try { await ensureShared(undefined, undefined, c.checked); } catch (e) { c.checked = !c.checked; UI().feedback(friendly(e), true); }
+        try { await ensureShared(UI().current(), undefined, undefined, c.checked); } catch (e) { c.checked = !c.checked; UI().feedback(friendly(e), true); }
       });
       lab.append(c, el('span', '', '構築提案を受け付ける')); head.append(lab);
     }
+    const doneLab = el('label', 'suggest-accept'); const done = el('input'); done.type = 'checkbox'; done.checked = showDone();
+    done.addEventListener('change', () => { try { localStorage.setItem(DONE_KEY, done.checked ? '1' : '0'); } catch (e) { /* ignore */ } drawPanel(); });
+    doneLab.append(done, el('span', '', '採用・見送りした提案も表示'));
+    head.append(doneLab);
     const list = el('div', 'suggest-list'); list.append(el('p', 'share-note', '読み込み中…'));
     panel.append(head, list);
     let items;
     try { items = await rpc('deck_suggestions_for', { deck_code: row.code }); }
-    catch (e) { list.replaceChildren(el('p', 'share-note', friendly(e))); return; }
-    const open = (items || []).filter(s => s.status === 'open');
+    catch (e) { if (seq === panelSeq) list.replaceChildren(el('p', 'share-note', friendly(e))); return; }
+    if (seq !== panelSeq) return;
+    items = items || [];
+    const open = items.filter(s => s.status === 'open'), decided = items.filter(s => s.status !== 'open');
+    UI().setSuggestionCount?.(open.length);
     list.replaceChildren();
     if (!open.length) list.append(el('p', 'share-note', row.accept_suggestions ? 'まだ提案はありません。リンクを見た人が「構築提案する」から送れます。' : '構築提案を受け付けていません。'));
     open.forEach(s => list.append(suggestionNode(s, true)));
-    const done = (items || []).length - open.length;
-    if (done) list.append(el('p', 'share-note', `採用・見送りにした提案 ${done}件`));
+    if (done.checked) {
+      if (decided.length) { list.append(el('h4', 'suggest-done-head', `採用・見送りした提案（${decided.length}件）`)); decided.forEach(s => list.append(suggestionNode(s, false, true))); }
+      else list.append(el('p', 'share-note', '採用・見送りした提案はまだありません。'));
+    } else if (decided.length) list.append(el('p', 'share-note', `採用・見送りした提案 ${decided.length}件`));
+  }
+  // Card detail from a suggestion: in the editor the deck's own detail (adopt count, 採用候補,
+  // collection / wanted list); elsewhere the regular card detail.
+  function openSuggestedCard(item) {
+    const ui = UI();
+    if (ui && ui.current() && ui.hasCard && ui.hasCard(item.key)) { ui.showCard(item.key); return; }
+    const card = typeof allCards !== 'undefined' && allCards.find(c => C().cardKey(c) === item.key);
+    if (typeof openCardModal !== 'function') return;
+    const snap = card ? C().snapshot(card) : {};
+    openCardModal({ image: (card && (card.image_url || card.image || card.img)) || item.image || '', name: card ? card.name : item.name,
+      code: snap.product_code || item.code || '', price: '¥—', cardData: card || { name: item.name, image_url: item.image } });
   }
   function cardThumb(item, tag) {
-    const box = el('div', 'suggest-card');
+    const box = btn('', 'suggest-card', () => openSuggestedCard(item), `${item.name || 'カード'}の詳細`);
     const img = el('img'); img.alt = item.name || ''; img.loading = 'lazy'; if (item.image) img.src = item.image;
     img.addEventListener('error', () => img.removeAttribute('src'), { once: true });
     box.append(el('span', 'suggest-tag suggest-' + tag.toLowerCase(), tag), img, el('span', 'suggest-count', '×' + item.count));
@@ -314,8 +569,8 @@
     box.title = item.name || '';
     return box;
   }
-  function suggestionNode(s, canDecide) {
-    const node = el('article', 'suggest-item');
+  function suggestionNode(s, canDecide, past) {
+    const node = el('article', 'suggest-item' + (past ? ' is-past is-' + s.status : ''));
     const flow = el('div', 'suggest-flow');
     const outs = el('div', 'suggest-side'); (s.outs || []).forEach(o => outs.append(cardThumb(o, 'OUT')));
     const ins = el('div', 'suggest-side');
@@ -335,7 +590,10 @@
       actions.append(btn('取り下げる', 'share-secondary', async () => {
         try { await rpc('withdraw_suggestion', { sug_id: s.id }); node.remove(); } catch (e) { window.alert(friendly(e)); }
       }));
-    } else actions.append(el('span', 'share-note', s.status === 'accepted' ? '採用されました' : s.status === 'declined' ? '見送られました' : '返事待ち'));
+    } else {
+      const when = s.decided_at ? `（${new Date(s.decided_at).getMonth() + 1}/${new Date(s.decided_at).getDate()}）` : '';
+      actions.append(el('span', 'share-note suggest-status', (s.status === 'accepted' ? '採用済み' : s.status === 'declined' ? '見送り' : '返事待ち') + (s.status !== 'open' ? when : '')));
+    }
     node.append(actions);
     return node;
   }
@@ -558,6 +816,31 @@
     load(false);
   }
 
+  // ---------- deck list 「⋯」 menu ----------
+  function menuItems(deck) {
+    if (!user) return [{ label: '共有・共同編集', sub: 'ログインが必要です', onClick: () => window.TCGAccount?.open() }];
+    const row = shares.get(deck.id);
+    if (row && row.role === 'editor') return [{ label: 'リンクをコピー', sub: `${row.owner_name || '持ち主'}さんのデッキ`, onClick: () => copy(deckUrl(row.code)) }];
+    const n = row ? (row.editor_ids || []).length : 0;
+    const items = [
+      { label: '公開範囲', sub: VIS[row ? row.visibility : 'private'], onClick: () => openShareDialog(deck.id) },
+      { label: '共同編集', sub: n ? `${n}人` : 'なし', onClick: () => openEditorsDialog(deck.id) }];
+    if (row) items.push({ label: 'リンクをコピー', onClick: () => copy(deckUrl(row.code)) });
+    return items;
+  }
+  function listNote(id) {
+    const row = shares.get(id); if (!row) return '';
+    if (row.role === 'editor') return `${row.owner_name || '持ち主'}さんと共同編集`;
+    const n = (row.editor_ids || []).length;
+    return [row.visibility !== 'private' ? '公開：' + VIS[row.visibility] : '', n ? `共同編集${n}人` : ''].filter(Boolean).join('・');
+  }
+  function deleteNote(id) { const row = shares.get(id); return row && row.role === 'owner' ? '\n共有リンクも使えなくなり、届いた構築提案も消えます。' : ''; }
+  document.addEventListener('tcg:deck-deleted', async e => {
+    const id = e.detail && e.detail.id, row = shares.get(id); if (!row) return;
+    shares.delete(id); setBase(id, null);
+    if (row.role === 'owner') { try { await rpc('unshare_deck', { sid: row.id }); } catch (err) { /* already gone */ } }
+  });
+
   // ---------- wiring ----------
   document.addEventListener('tcg:auth', e => {
     const next = e.detail && e.detail.user ? e.detail.user : null;
@@ -573,5 +856,6 @@
     if (code && /^[A-Za-z0-9]{10}$/.test(code)) openView(code.toUpperCase());
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
-  window.TCGDeckShare = { open: openView, openPublic, chatPreview, refresh: refreshMine, _shares: () => shares };
+  window.TCGDeckShare = { open: openView, openPublic, chatPreview, refresh: refreshMine, menuItems, listNote, deleteNote,
+    openSettings: openShareDialog, openEditors: openEditorsDialog, _shares: () => shares };
 })();

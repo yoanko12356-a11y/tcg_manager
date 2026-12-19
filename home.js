@@ -167,7 +167,7 @@
 
   window.TCGHome = { render };
   document.addEventListener('tcg:cards-loaded', render);
-  document.addEventListener('tcg:data-synced', () => { if (document.body.classList.contains('home-mode')) render(); });
+  ['tcg:data-synced', 'tcg:lists-changed'].forEach(name => document.addEventListener(name, () => { if (document.body.classList.contains('home-mode')) render(); }));
   ['tcg:groups', 'tcg:unread', 'tcg:auth'].forEach(name => document.addEventListener(name, () => setTimeout(renderGroups, 0)));
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render); else render();
 })();
