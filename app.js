@@ -1101,7 +1101,7 @@ function renderModalOwnership(card) {
   box.querySelectorAll('.modal-own-row').forEach(row => {
     const list = row.dataset.list === 'favorite' ? userFavorite : userCollection;
     const n = Number(list[name]) || 0;
-    row.querySelector('.modal-own-count').textContent = '×' + n;
+    row.querySelector('.modal-own-count').textContent = String(n);
     row.querySelector('[data-step="-1"]').disabled = n <= 0;
     row.classList.toggle('has', n > 0);
   });

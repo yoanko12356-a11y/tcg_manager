@@ -266,7 +266,7 @@
     const list = $('deck-candidates-list'), items = C.candidates(draft);
     $('deck-candidates-count').textContent = String(items.length + suggestionCount);
     list.replaceChildren();
-    if (!items.length) { list.append(el('p', 'deck-candidates-empty', 'カード詳細の「＋ 採用候補」か、検索結果をここへドラッグして追加できます。')); return; }
+    if (!items.length && !suggestionCount) { list.append(el('p', 'deck-candidates-empty', 'カード詳細の「＋ 採用候補」か、検索結果をここへドラッグして追加できます。共有したデッキには、みんなからの構築提案もここに届きます。')); return; }
     for (const item of items) {
       const card = resolved(item.cardKey), n = C.count(draft, item.cardKey);
       const tile = el('div', 'deck-candidate'); tile.dataset.cardKey = item.cardKey;
@@ -284,7 +284,7 @@
   function setSuggestionCount(n) {
     suggestionCount = Math.max(0, Number(n) || 0);
     const badge = $('deck-candidates-new'); badge.hidden = !suggestionCount; badge.textContent = suggestionCount ? `提案${suggestionCount}` : '';
-    if (draft) $('deck-candidates-count').textContent = String(C.candidates(draft).length + suggestionCount);
+    if (draft) renderCandidates();
   }
   function setCandidatesOpen(open) {
     $('deck-candidates-toggle').setAttribute('aria-expanded', String(open));

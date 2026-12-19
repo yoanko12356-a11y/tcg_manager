@@ -2227,38 +2227,52 @@ body.deck-view-open { overflow: hidden; }
   .suggest-step { width: 24px; height: 24px; }
 }
 
-/* Card detail: collection / wanted list steppers */
+/* Card detail: collection / wanted list steppers (same look as the deck maker's card dialog) */
 .modal-own {
   display: flex;
+  justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 8px 28px;
+  margin-top: 12px;
 }
 .modal-own[hidden] { display: none; }
-.modal-own-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 6px 4px 12px;
-  border: 1px solid #d6d6d6;
-  border-radius: 999px;
-  background: #fafafa;
-}
-.modal-own-row.has { border-color: #3b82f6; background: #eef4ff; }
-.modal-own-label { font-size: 0.8rem; font-weight: bold; color: #333; }
-.modal-own-count { min-width: 2.2em; text-align: center; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.modal-own-row { text-align: center; }
+.modal-own-step { display: flex; align-items: center; justify-content: center; gap: 3px; }
 .modal-own-btn {
-  width: 28px;
-  height: 28px;
-  border: 1px solid #ccc;
-  border-radius: 50%;
-  background: #fff;
-  font-size: 1rem;
-  line-height: 1;
+  min-width: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #3b82f6;
+  font-size: 32px;
+  line-height: 34px;
   cursor: pointer;
 }
-.modal-own-btn.add { background: #3b82f6; border-color: #3b82f6; color: #fff; }
-.modal-own-btn:disabled { opacity: 0.35; cursor: default; }
+.modal-own-btn:disabled { opacity: .5; cursor: not-allowed; }
+.modal-own-count {
+  display: inline-block;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #999;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 34px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.modal-own-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 3px 0 0;
+  color: #666;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.modal-own-label img { width: 18px; height: 18px; opacity: .55; }
 
 /* Live co-editing: who is here, saving state, history */
 .deck-live { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 0.78rem; color: #374151; }
@@ -2306,3 +2320,17 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
 .suggest-done-toggle::after { content: '▸'; font-size: 12px; color: #64748b; }
 .suggest-done-toggle.is-open::after { content: '▾'; }
 .suggest-done-toggle:hover { color: #1e293b; }
+
+/* 採用候補 and 構築提案 are one list: open suggestions, then the shortlist, then past suggestions. */
+.deck-candidates-body:not([hidden]) { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; padding: 4px 4px 10px; }
+.deck-candidates-body > .deck-candidates-list,
+.deck-candidates-body > .deck-suggest-panel:not([hidden]),
+.deck-candidates-body .suggest-list { display: contents; }
+.deck-candidates-body .suggest-item { order: 0; flex: 1 1 260px; max-width: 100%; }
+.deck-candidates-body .deck-candidate,
+.deck-candidates-body .deck-candidates-empty { order: 1; }
+.deck-candidates-body .deck-candidates-empty { flex: 0 0 100%; margin: 0; }
+.deck-candidates-body .suggest-list > .share-note { order: 1; flex: 0 0 100%; margin: 0; }
+.deck-candidates-body .suggest-list > .suggest-done-toggle { order: 2; margin-top: 2px; }
+.deck-candidates-body .suggest-item.is-past { order: 3; }
+.suggest-redecide { margin-left: auto; }

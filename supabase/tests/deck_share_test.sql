@@ -99,6 +99,25 @@ select pg_temp.expect((select x->>'status' from public.deck_suggestions_for(:'dc
 select set_config('request.jwt.claim.sub', :'D', false);
 select pg_temp.expect_fail(format('select public.withdraw_suggestion(%s)', :'s1'), 'decided suggestion cannot be withdrawn');
 
+-- changing a past decision (008_suggest_redecide.sql; skipped when it is not loaded)
+reset role; select to_regprocedure('public.redecide_suggestion(bigint,boolean)') is not null as has_redecide \gset
+set role authenticated;
+\if :has_redecide
+select pg_temp.expect_fail(format('select public.redecide_suggestion(%s, false)', :'s1'), 'author cannot change the decision');
+select set_config('request.jwt.claim.sub', :'C', false);
+select s.id as s3 from public.deck_suggestions_for(:'dcode') x, lateral (select (x->>'id')::bigint as id) s limit 1 \gset
+select set_config('request.jwt.claim.sub', :'B', false);
+select pg_temp.expect_fail(format('select public.redecide_suggestion(%s, true)', :'s3'), 'open suggestion is not re-decided');
+select pg_temp.expect_fail(format('select public.redecide_suggestion(%s, true)', :'s1'), 'already accepted cannot be accepted again');
+select public.redecide_suggestion(:'s1', false);
+select pg_temp.expect((select x->>'status' from public.deck_suggestions_for(:'dcode') x where (x->>'id')::bigint = :'s1') = 'declined', 'accepted changed to declined');
+select public.redecide_suggestion(:'s1', true);
+select pg_temp.expect((select x->>'status' from public.deck_suggestions_for(:'dcode') x where (x->>'id')::bigint = :'s1') = 'accepted', 'declined changed back to accepted');
+reset role; set role anon;
+select pg_temp.expect_fail(format('select public.redecide_suggestion(%s, false)', :'s1'), 'anon cannot change the decision');
+reset role; set role authenticated;
+\endif
+
 -- unshare
 select set_config('request.jwt.claim.sub', :'B', false);
 select pg_temp.expect_fail(format('select public.unshare_deck(%L)', :'sid'), 'editor cannot unshare');
