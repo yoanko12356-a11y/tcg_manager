@@ -319,6 +319,7 @@
       <button type="button" class="collection-switch-btn" data-tab="collection" aria-pressed="true">所持</button>
       <button type="button" class="collection-switch-btn" data-tab="favorite" aria-pressed="false">ほしいもの</button>
     </div>
+    <div class="scan-entry"><button type="button" id="scan-open" class="scan-open-btn"><img src="images/icon-camera.svg" alt="">カメラで登録</button><span class="scan-entry-note">カード右下の型番を読み取って、1枚ずつ追加します</span></div>
     
     <!-- ★検索画面と同じ文明フィルターバーをここに配置！ -->
     <div class="civ-filter-bar display-flex justify-content-between align-items-center flex-wrap gap-12 padding-12-32">
@@ -737,6 +738,7 @@
             <output id="deck-count" aria-live="polite">0/40枚</output>
             <span class="deck-status-row"><span id="deck-state"></span><span id="deck-rule-alert" class="deck-rule-alert" hidden></span><span id="deck-save-state"></span></span>
             <button id="deck-stats-toggle" class="deck-stats-toggle" type="button" aria-expanded="true" aria-controls="deck-stats">分析</button>
+            <button id="deck-to-collection" class="deck-stats-toggle" type="button" title="デッキのカードを、今の所持枚数にそのまま足します">コレクションに登録</button>
             <label class="deck-sort-label">並び替え：<select id="deck-sort"><option value="cost-asc">コスト順・低→高</option><option value="cost-desc">コスト順・高→低</option><option value="manual">追加順</option></select></label>
           </div>
           <section id="deck-stats" class="deck-stats" aria-label="デッキ分析"></section>
@@ -796,6 +798,7 @@
   <script src="sync.js"></script>
   <script src="deck.js"></script>
   <script src="home.js"></script>
+  <script src="scanner.js"></script>
   <script src="chat.js"></script>
   <script src="groups.js"></script>
   <script src="account.js"></script>
