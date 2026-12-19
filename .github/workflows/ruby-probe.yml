@@ -1,0 +1,26 @@
+# One-off investigation (to be removed): checks whether the official site exposes card readings.
+name: Ruby probe (one-off)
+on:
+  push:
+    branches: [claude/hopeful-goldberg-rbsvsq]
+    paths: [.github/workflows/ruby-probe.yml, tools/ruby_probe.py]
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: pip install requests
+      - run: python tools/ruby_probe.py
+      - name: Save results to the branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add probe
+          git commit -m "Ruby probe results" || exit 0
+          git push
