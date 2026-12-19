@@ -127,6 +127,9 @@
     const group = u.searchParams.get('group'), deck = u.searchParams.get('deck');
     if (deck && window.TCGDeckShare) { window.TCGDeckShare.open(deck.toUpperCase()); return; }
     if (group) openGroupWhenReady(group);
+    const trade = u.searchParams.get('trade');
+    if (trade && window.TCGFriends) window.TCGFriends.openTrade(trade);
+    if (u.searchParams.get('friends') && window.TCGGroups) window.TCGGroups.showFriends();
   }
   function openGroupWhenReady(id) {
     const G = window.TCGGroups;

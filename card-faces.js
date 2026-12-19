@@ -24,6 +24,16 @@
     return Array.isArray(t) ? t.map(String) : t ? [String(t)] : [];
   }
 
+  // True for cards with a printed back (サイキック, ドラグハート, 禁断, 零龍). Twinpacts have two faces on one side.
+  const BACKED = /サイキック|ドラグハート|禁断|零龍/;
+  function isDouble(card) { const t = faceTypes(card); return t.length > 1 && t.some(x => BACKED.test(x)); }
+  // Image for one face, for lists. A third face is the back read upside down, so it uses the back image.
+  function faceImage(card, index) {
+    const front = card && (card.image_url || card.image || card.img || '');
+    if (!index) return front;
+    return String(front).replace(/a(\.(?:jpg|jpeg|png|webp)(?:\?.*)?)$/i, (index % 4 === 3 ? 'a' : 'b') + '$1');
+  }
+
   // Resolves the list of views: [{ src, rotate, label }]
   async function views(card) {
     const front = card && (card.image_url || card.image || card.img || '');
@@ -49,12 +59,16 @@
     return list;
   }
 
-  function attach(img, card) {
+  // opts.start: face to open with. opts.onFace(index): called when the shown face changes
+  // (null = the card turned out to have one side only, so show everything together).
+  function attach(img, card, opts = {}) {
     if (!img) return;
     const state = img._cardFaces || (img._cardFaces = { token: 0 });
     state.token++;
     const token = state.token;
-    state.views = null; state.index = 0;
+    state.views = null; state.index = 0; state.onFace = opts.onFace || null;
+    const double = isDouble(card), start = double ? Math.max(0, opts.start || 0) : 0;
+    if (double && state.onFace) state.onFace(start);
     img.classList.remove('is-flipping');
     img.style.setProperty('--face-rotate', '0deg');
     img.dataset.faceRotated = '0';
@@ -68,10 +82,12 @@
     }
     bar.hidden = true; bar.replaceChildren();
     views(card).then(list => {
-      if (state.token !== token || list.length < 2) return;
+      if (state.token !== token) return;
+      if (list.length < 2) { if (double && state.onFace) state.onFace(null); return; }
       state.views = list;
       img.classList.add('card-flippable');
       renderBar(img, bar);
+      if (start && list[start]) show(img, start, true); else if (double && start && state.onFace) state.onFace(0);
     });
   }
 
@@ -100,19 +116,23 @@
     bar.hidden = false;
   }
 
-  function show(img, index) {
+  function isDoubleViews(state) { return state.views && state.views.length > 1; }
+  function show(img, index, instant) {
     const state = img._cardFaces;
     if (!state || !state.views) return;
     const n = state.views.length;
     state.index = ((index % n) + n) % n;
     const view = state.views[state.index];
-    img.classList.add('is-flipping');
+    const token = state.token;
+    if (!instant) img.classList.add('is-flipping');
     setTimeout(() => {
+      if (state.token !== token) return; // another card was opened meanwhile
       img.src = view.src;
       img.style.setProperty('--face-rotate', view.rotate ? '180deg' : '0deg');
       img.dataset.faceRotated = view.rotate ? '1' : '0';
       img.classList.remove('is-flipping');
-    }, 140);
+    }, instant ? 0 : 140);
+    if (state.onFace && isDoubleViews(state)) state.onFace(state.index);
     const bar = img.nextElementSibling;
     if (bar && bar.classList.contains('card-flip-bar')) renderBar(img, bar);
   }
@@ -137,5 +157,5 @@
     }, true);
   }
 
-  window.TCGCardFaces = { attach, show, views };
+  window.TCGCardFaces = { attach, show, views, isDouble, faceImage };
 })();

@@ -60,7 +60,7 @@
   function cardInfo(card) {
     const C = window.TCGDeckCore;
     const snap = C ? C.snapshot(card) : {};
-    return { key: C ? C.cardKey(card) : String(card.id), name: C ? C.title(card) : String(card.name || ''),
+    return { key: C ? C.cardKey(card) : String(card.id), full: card.name, name: C ? C.title(card) : String(card.name || ''),
       code: snap.product_code || '', image: card.image_url || card.image || card.img || '' };
   }
   function findCard(info) {
@@ -234,6 +234,10 @@
   }
 
   // ---------- drawing ----------
+  // Links that are shown as a card below the text are left out of the text.
+  function withoutCardLinks(body) {
+    return String(body || '').replace(/https?:\/\/\S*[?&](?:deck=[A-HJ-NP-Z2-9]{10}|trade=[0-9a-f-]{36})\S*/g, '').trim();
+  }
   function messageNode(msg, pending) {
     const mine = msg.sender_id === me;
     const row = el('div', 'chat-msg ' + (mine ? 'chat-mine' : 'chat-theirs'));
@@ -246,10 +250,14 @@
       bubble.classList.add('chat-removed');
       bubble.textContent = msg.deleted_by === msg.sender_id ? 'メッセージの送信を取り消しました' : 'メッセージは削除されました';
     } else {
-      if (msg.body) bubble.append(el('p', 'chat-text', msg.body));
+      const shownText = withoutCardLinks(msg.body);
+      if (shownText) bubble.append(el('p', 'chat-text', shownText));
       // A shared deck link (?deck=CODE) shows as a deck card that opens the deck.
       const deckCode = msg.body && (String(msg.body).match(/[?&]deck=([A-HJ-NP-Z2-9]{10})\b/) || [])[1];
       if (deckCode && window.TCGDeckShare) bubble.append(window.TCGDeckShare.chatPreview(deckCode));
+      // A hand-over link (?trade=ID) shows its state to the two people in it (friends.js).
+      const tradeId = msg.body && (String(msg.body).match(/[?&]trade=([0-9a-f-]{36})\b/) || [])[1];
+      if (tradeId && window.TCGFriends) bubble.append(window.TCGFriends.chatPreview(tradeId));
       if (msg.cards && msg.cards.length) {
         const cards = el('div', 'chat-cards');
         msg.cards.forEach(info => cards.append(cardTile(info)));
@@ -277,7 +285,7 @@
     if (canRemove) {
       bubble.classList.add('chat-has-actions');
       bubble.tabIndex = 0;
-      const toggle = e => { if (e.target.closest('.chat-card, .chat-make-deck')) return; chat.openActions = chat.openActions === msg.id ? null : msg.id; draw(); };
+      const toggle = e => { if (e.target.closest('.chat-card, .chat-make-deck, .chat-deck')) return; chat.openActions = chat.openActions === msg.id ? null : msg.id; draw(); };
       bubble.addEventListener('click', toggle);
       bubble.addEventListener('keydown', e => { if (e.key === 'Enter') toggle(e); });
       if (chat.openActions === msg.id) {
@@ -535,7 +543,7 @@
 
   // ---------- unread counts (group list and nav) ----------
   function emitUnread() {
-    const total = Object.values(unread).reduce((a, b) => a + (b || 0), 0);
+    const total = Object.values(unread).reduce((a, b) => a + (b || 0), 0) + (window.TCGFriends ? window.TCGFriends.badge() : 0);
     document.querySelectorAll('.header-nav-btn[data-tab="group"], .app-bottom-nav-btn[data-tab="group"]').forEach(b => {
       let dot = b.querySelector('.nav-unread');
       if (!total) { if (dot) dot.remove(); return; }
@@ -584,18 +592,31 @@
   // ---------- public ----------
   // Shows the chat for a group inside `container`. Calling it again for the same group keeps
   // the messages, the draft and the live connection; it only redraws.
+  const waiting = {}; // group id -> { text, cards } to put in the message box when its chat opens
+  function quote(gid, text, cards) {
+    waiting[gid] = { text: text || '', cards: (cards || []).slice(0, MAX_CARDS) };
+    if (chat && chat.gid === gid) takeQuote();
+  }
+  function takeQuote() {
+    const q = chat && waiting[chat.gid]; if (!q) return;
+    delete waiting[chat.gid];
+    chat.draft = [chat.draft.trim(), q.text].filter(Boolean).join('\n');
+    const have = new Set(chat.attach.map(i => i.key));
+    chat.attach = [...chat.attach, ...q.cards.filter(i => !have.has(i.key))].slice(0, MAX_CARDS);
+    draw({ composer: true });
+  }
   function mount(container, group, opts) {
     if (!me) return;
     if (!chat || chat.gid !== group.id) {
       close();
       chat = { gid: group.id, members: group.members || [], can: opts.can, messages: new Map(), reads: new Map(), hasMore: false,
         loaded: false, loading: false, loadingOlder: false, error: '', notice: '', draft: '', attach: [], openActions: null, connection: 'ok' };
-      build(container); later(() => draw({ stick: true }));
+      build(container); later(() => { draw({ stick: true }); takeQuote(); });
       refresh(); subscribe().catch(() => { chat && (chat.connection = 'lost'); });
       return;
     }
     chat.members = group.members || chat.members; chat.can = opts.can;
-    build(container); later(() => draw({ stick: true, composer: true }));
+    build(container); later(() => { draw({ stick: true, composer: true }); takeQuote(); });
   }
   // The group screen attaches the container after mount() returns, so draw once it is on the page.
   function later(fn) { (window.requestAnimationFrame || setTimeout)(fn); }
@@ -620,7 +641,7 @@
 
   window.TCGCardPicker = { open: openPicker, info: cardInfo };
   window.TCGChat = {
-    mount, close,
+    mount, close, quote, refreshBadge: emitUnread,
     unreadFor: gid => unread[gid] || 0,
     latestFor: gid => latest[gid] || null,
     onUnread: fn => { unreadListeners.push(fn); }

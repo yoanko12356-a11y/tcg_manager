@@ -24,16 +24,13 @@
     try { return { decks: C.read(localStorage), error: '' }; }
     catch (e) { return { decks: [], error: 'デッキの保存データを読み込めません。' }; }
   }
-  // Things the user may want to finish: card count, and more than 4 copies of one name.
+  // Things the user may want to finish: card count, and anything the deck rules do not allow.
   function deckIssues(deck) {
     const C = window.TCGDeckCore, s = C.status(deck), issues = [];
     if (s.count < 40) issues.push(`あと${40 - s.count}枚`);
     if (s.count > 40) issues.push(`${s.count - 40}枚超過`);
-    const byName = new Map();
-    deck.cards.forEach(c => { const t = C.title(deck.cardSnapshots[c.cardKey] || {}); byName.set(t, (byName.get(t) || 0) + 1); });
-    if ([...byName.values()].some(n => n > 4)) issues.push('同名5枚以上');
-    const candidates = C.candidates(deck).length;
-    return { count: s.count, issues, candidates };
+    issues.push(...C.ruleIssues(deck));
+    return { count: s.count, issues };
   }
 
   function renderDecks() {
@@ -61,7 +58,6 @@
       tile.append(art, name, meta);
       if (info.issues.length) tile.append(el('span', 'home-deck-todo', info.issues.join('・')));
       else tile.append(el('span', 'home-deck-done', '40枚そろっています'));
-      if (info.candidates) tile.append(el('span', 'home-deck-cand', `採用候補 ${info.candidates}枚`));
       tile.addEventListener('click', () => window.TCGDeckUI?.openDeck(deck.id));
       row.append(tile);
     });
@@ -130,6 +126,7 @@
     const last = id => (window.TCGChat && window.TCGChat.latestFor ? window.TCGChat.latestFor(id) : null);
     const when = g => { const m = last(g.id); return m ? Date.parse(m.created_at) || 0 : 0; };
     // Like a messenger app: the group with the newest message comes first.
+    // Friends' one-to-one chats are listed here too.
     const list = st.groups.slice().sort((a, b) => when(b) - when(a) || (unread(b.id) > 0) - (unread(a.id) > 0)).slice(0, 4);
     for (const g of list) {
       const row = el('button', 'home-group'); row.type = 'button';
@@ -140,7 +137,7 @@
       const head = el('span', 'home-group-head');
       head.append(el('strong', 'home-group-name', g.name));
       if (m) head.append(el('span', 'home-group-time', timeText(m.created_at)));
-      text.append(head, el('span', 'home-group-meta' + (n ? ' is-unread' : ''), m ? preview(g, m, st.user.id) : `メンバー ${active}人・まだメッセージはありません`));
+      text.append(head, el('span', 'home-group-meta' + (n ? ' is-unread' : ''), m ? preview(g, m, st.user.id) : g.kind === 'dm' ? 'フレンド・まだメッセージはありません' : `メンバー ${active}人・まだメッセージはありません`));
       row.append(text);
       if (n) row.append(el('span', 'group-unread', n > 99 ? '99+' : String(n)));
       box.append(row);
@@ -148,13 +145,15 @@
   }
   function preview(g, m, myId) {
     const member = g.members.find(x => x.user_id === m.sender_id);
+    if (g.kind === 'dm' && m.sender_id !== myId && !m.deleted_at) return previewText(m) || (m.cards ? `カードを${m.cards}枚送信しました` : 'メッセージ');
     const who = m.sender_id === myId ? 'あなた' : member ? member.display_name : '退会したメンバー';
     if (m.deleted_at) return `${who}：メッセージの送信が取り消されました`;
-    // A shared deck link reads as its message only (the URL is long and says nothing).
-    const body = String(m.body || '').replace(/https?:\/\/\S*[?&]deck=[A-Za-z0-9]+\S*/g, '').replace(/\s+/g, ' ').trim();
+    const body = previewText(m);
     if (body) return `${who}：${body}`;
     return m.cards ? `${who}：カードを${m.cards}枚送信しました` : `${who}：メッセージ`;
   }
+  // A shared deck or hand-over link reads as its message only (the URL is long and says nothing).
+  function previewText(m) { return String(m.body || '').replace(/https?:\/\/\S*[?&](?:deck|trade)=[A-Za-z0-9-]+\S*/g, '').replace(/\s+/g, ' ').trim(); }
   function timeText(iso) {
     const d = new Date(iso); if (isNaN(d)) return '';
     const now = new Date(), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
@@ -164,7 +163,7 @@
     if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}/${d.getDate()}`;
     return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
   }
-  function render() { renderCollection(renderDecks()); renderGroups(); }
+  function render() { renderCollection(renderDecks()); renderGroups(); window.TCGFriends?.renderHome(); }
 
   window.TCGHome = { render };
   document.addEventListener('tcg:cards-loaded', render);

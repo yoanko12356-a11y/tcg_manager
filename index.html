@@ -100,6 +100,15 @@
       <div id="home-group-list" class="home-group-list"></div>
     </section>
 
+    <!-- 譲渡のお知らせ（ほしいカードを持っている人・返事待ちの提案。friends.js） -->
+    <section class="home-block" id="home-trades" aria-labelledby="home-trades-title" hidden>
+      <div class="home-block-head">
+        <h2 id="home-trades-title">譲渡のお知らせ</h2>
+        <button type="button" class="home-more" id="home-trades-all">一覧 ›</button>
+      </div>
+      <div id="home-trade-list" class="home-trade-list"></div>
+    </section>
+
     <!-- マイデッキ（続きから編集できる。未完成のデッキは残り枚数などを表示） -->
     <section class="home-block" aria-labelledby="home-decks-title">
       <div class="home-block-head">
@@ -761,21 +770,28 @@
             <span class="deck-status-row"><span id="deck-state"></span><span id="deck-rule-alert" class="deck-rule-alert" hidden></span><span id="deck-save-state"></span></span>
             <button id="deck-stats-toggle" class="deck-stats-toggle" type="button" aria-expanded="true" aria-controls="deck-stats">分析</button>
             <button id="deck-to-collection" class="deck-stats-toggle" type="button" title="デッキのカードを、今の所持枚数にそのまま足します">コレクションに登録</button>
+            <button id="deck-unowned-toggle" class="deck-stats-toggle" type="button" aria-pressed="false" title="オンの間にカードを追加すると、足りない枚数がほしいものに入ります">未所持カードモード</button>
             <span id="deck-share-bar" class="deck-share-bar"></span>
             <label class="deck-sort-label">並び替え：<select id="deck-sort"><option value="cost-asc">コスト順・低→高</option><option value="cost-desc">コスト順・高→低</option><option value="manual">追加順</option></select></label>
           </div>
           <section id="deck-stats" class="deck-stats" aria-label="デッキ分析"></section>
+          <section id="deck-notes" class="deck-notes" aria-label="コンセプトと採用理由">
+            <button id="deck-notes-toggle" class="deck-candidates-toggle" type="button" aria-expanded="false" aria-controls="deck-notes-body">コンセプト・採用理由<span class="deck-candidates-caret" aria-hidden="true"></span></button>
+            <div id="deck-notes-body" class="deck-notes-body" hidden>
+              <label class="deck-concept-label"><span class="deck-sr-only">デッキのコンセプト</span><textarea id="deck-concept" rows="3" maxlength="2000" placeholder="デッキのコンセプト（どう動いて、どう勝つか など）"></textarea></label>
+              <div id="deck-hero-notes" class="deck-hero-notes"></div>
+            </div>
+          </section>
           <p id="deck-rule-warning" class="deck-rule-note" hidden></p>
           <div id="deck-copies" class="deck-copies" aria-label="デッキのカード一覧"></div>
           <section id="deck-search-shelf" class="deck-search-shelf" aria-label="カード検索">
             <button id="deck-search-shelf-toggle" class="deck-candidates-toggle" type="button" aria-expanded="false" aria-controls="deck-search-shelf-body">カード検索<span class="deck-shelf-hint">長押しでデッキへドラッグ</span><span class="deck-candidates-caret" aria-hidden="true"></span></button>
             <div id="deck-search-shelf-body" class="deck-search-shelf-body" hidden></div>
           </section>
-          <!-- 採用候補: my shortlist and, for shared decks, build suggestions from others (deck-share.js) -->
-          <section id="deck-candidates" class="deck-candidates" aria-label="採用候補・構築提案">
-            <button id="deck-candidates-toggle" class="deck-candidates-toggle" type="button" aria-expanded="false" aria-controls="deck-candidates-body">採用候補 <span id="deck-candidates-count" class="deck-candidates-count">0</span><span id="deck-candidates-new" class="deck-candidates-new" hidden></span><span class="deck-candidates-caret" aria-hidden="true"></span></button>
-            <div id="deck-candidates-body" class="deck-candidates-body" hidden>
-              <div id="deck-candidates-list" class="deck-candidates-list"></div>
+          <!-- 構築提案: build suggestions from others, for shared decks (deck-share.js) -->
+          <section id="deck-suggest-section" class="deck-candidates" aria-label="構築提案" hidden>
+            <button id="deck-suggest-toggle" class="deck-candidates-toggle" type="button" aria-expanded="false" aria-controls="deck-suggest-body">構築提案 <span id="deck-suggest-new" class="deck-candidates-new" hidden></span><span class="deck-candidates-caret" aria-hidden="true"></span></button>
+            <div id="deck-suggest-body" class="deck-candidates-body" hidden>
               <section id="deck-suggest-panel" class="deck-suggest-panel" aria-label="構築提案" hidden></section>
             </div>
           </section>
@@ -805,7 +821,7 @@
   <dialog id="deck-card-dialog" class="deck-card-dialog" aria-labelledby="deck-dialog-title">
     <button id="deck-dialog-close" class="deck-dialog-close" aria-label="閉じる">×</button>
     <div class="deck-dialog-layout">
-      <div class="deck-dialog-media"><img id="deck-dialog-image" alt=""><div class="deck-dialog-controls"><div class="deck-cover-control"><button id="deck-set-cover" class="deck-secondary" aria-label="主役に設定">☆</button><span>主役に設定</span></div><div class="deck-adoption-control"><div class="deck-quantity-control"><button id="deck-quantity-minus" aria-label="採用枚数を1枚減らす">‹</button><label><span class="deck-sr-only">採用枚数</span><input id="deck-quantity" type="number" min="0" max="999" step="1"></label><button id="deck-quantity-plus" aria-label="採用枚数を1枚増やす">›</button></div><p>デッキ採用枚数</p></div><div class="deck-candidate-control"><button id="deck-toggle-candidate" class="deck-secondary" type="button" aria-pressed="false" aria-label="採用候補に追加">＋</button><span id="deck-candidate-label">採用候補</span></div><div id="deck-favorite-control" class="deck-owned-control"><div class="deck-quantity-control"><button id="deck-favorite-minus" type="button" aria-label="ほしいもの枚数を1枚減らす">‹</button><output id="deck-favorite-count" class="deck-owned-count">0</output><button id="deck-favorite-plus" type="button" aria-label="ほしいもの枚数を1枚増やす">›</button></div><p><img src="images/nav-favorite.svg" alt="">ほしいもの</p></div><div id="deck-collection-control" class="deck-owned-control"><div class="deck-quantity-control"><button id="deck-collection-minus" type="button" aria-label="コレクション枚数を1枚減らす">‹</button><output id="deck-collection-count" class="deck-owned-count">0</output><button id="deck-collection-plus" type="button" aria-label="コレクション枚数を1枚増やす">›</button></div><p><img src="images/nav-collection.svg" alt="">コレクション</p></div></div></div>
+      <div class="deck-dialog-media"><img id="deck-dialog-image" alt=""><div class="deck-dialog-controls"><div class="deck-cover-control"><button id="deck-set-cover" class="deck-secondary" aria-label="主役に設定">☆</button><span>主役に設定</span></div><div class="deck-adoption-control"><div class="deck-quantity-control"><button id="deck-quantity-minus" aria-label="採用枚数を1枚減らす">‹</button><label><span class="deck-sr-only">採用枚数</span><input id="deck-quantity" type="number" min="0" max="999" step="1"></label><button id="deck-quantity-plus" aria-label="採用枚数を1枚増やす">›</button></div><p>デッキ採用枚数</p></div><div id="deck-favorite-control" class="deck-owned-control"><div class="deck-quantity-control"><button id="deck-favorite-minus" type="button" aria-label="ほしいもの枚数を1枚減らす">‹</button><output id="deck-favorite-count" class="deck-owned-count">0</output><button id="deck-favorite-plus" type="button" aria-label="ほしいもの枚数を1枚増やす">›</button></div><p><img src="images/nav-favorite.svg" alt="">ほしいもの</p></div><div id="deck-collection-control" class="deck-owned-control"><div class="deck-quantity-control"><button id="deck-collection-minus" type="button" aria-label="コレクション枚数を1枚減らす">‹</button><output id="deck-collection-count" class="deck-owned-count">0</output><button id="deck-collection-plus" type="button" aria-label="コレクション枚数を1枚増やす">›</button></div><p><img src="images/nav-collection.svg" alt="">コレクション</p></div></div></div>
       <div class="deck-dialog-info"><div class="deck-dialog-heading"><h2 id="deck-dialog-title"></h2><p id="deck-dialog-code"></p><img id="deck-dialog-civ" alt=""></div><div id="deck-dialog-specs"></div><h3>テキスト</h3><p id="deck-dialog-text"></p></div>
     </div>
   </dialog>
@@ -819,6 +835,7 @@
   <script src="supabase-config.js"></script>
   <script src="cloud.js"></script>
   <script src="card-faces.js"></script>
+  <script src="lists-core.js"></script>
   <script src="app.js"></script>
   <script src="deck-core.js"></script>
   <script src="sync-core.js"></script>
@@ -828,6 +845,7 @@
   <script src="scanner.js"></script>
   <script src="chat.js"></script>
   <script src="groups.js"></script>
+  <script src="friends.js"></script>
   <script src="deck-share.js"></script>
   <script src="push.js"></script>
   <script src="icons.js"></script>

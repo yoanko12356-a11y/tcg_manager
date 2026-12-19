@@ -2296,7 +2296,7 @@ body.deck-view-open { overflow: hidden; }
 .deck-history-item p { margin: 4px 0 0; font-size: 0.85rem; color: #374151; }
 @media (max-width: 768px) { .deck-live-text { max-width: 9em; } }
 
-/* 採用候補 section: shortlist + build suggestions */
+/* 構築提案 section */
 .deck-candidates-body { max-height: 52vh; overflow-y: auto; }
 .deck-candidates-body[hidden] { display: none; }
 .deck-candidates-new { padding: 0 8px; border-radius: 10px; background: #f59e0b; color: #fff; font-size: 12px; line-height: 20px; font-weight: 700; }
@@ -2321,16 +2321,104 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
 .suggest-done-toggle.is-open::after { content: '▾'; }
 .suggest-done-toggle:hover { color: #1e293b; }
 
-/* 採用候補 and 構築提案 are one list: open suggestions, then the shortlist, then past suggestions. */
+/* Open suggestions first, then past ones. */
 .deck-candidates-body:not([hidden]) { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; padding: 4px 4px 10px; }
-.deck-candidates-body > .deck-candidates-list,
 .deck-candidates-body > .deck-suggest-panel:not([hidden]),
 .deck-candidates-body .suggest-list { display: contents; }
 .deck-candidates-body .suggest-item { order: 0; flex: 1 1 260px; max-width: 100%; }
-.deck-candidates-body .deck-candidate,
-.deck-candidates-body .deck-candidates-empty { order: 1; }
-.deck-candidates-body .deck-candidates-empty { flex: 0 0 100%; margin: 0; }
 .deck-candidates-body .suggest-list > .share-note { order: 1; flex: 0 0 100%; margin: 0; }
 .deck-candidates-body .suggest-list > .suggest-done-toggle { order: 2; margin-top: 2px; }
 .deck-candidates-body .suggest-item.is-past { order: 3; }
 .suggest-redecide { margin-left: auto; }
+
+/* ===== カード詳細と拡大画像は、共有デッキの画面（4500）より上に出す ===== */
+.modal-overlay { z-index: 4600; }
+#image-zoom-modal { z-index: 4700; }
+
+/* ===== スマホ：上の帯を固定する =====
+   iOS 26以降のホーム画面アプリは、上端に「固定された不透明な帯」がないとぼかしを重ねる。
+   検索欄のある画面では、スクロールすると検索欄の段だけが残る。 */
+@media (max-width: 768px) {
+  .app-header { position: sticky; top: 0; z-index: 1500; }
+  body.home-mode .app-header, body.search-mode .app-header { top: -46px; }
+  .modal-overlay { background-color: rgba(0, 0, 0, .76); }
+}
+
+/* ===== チャットが左右に動かないようにする ===== */
+.chat-list { overflow-x: hidden; }
+.chat-line > .chat-bubble { flex: 0 1 auto; }
+.chat-text { overflow-wrap: anywhere; }
+.chat-cards { width: 330px; max-width: 100%; }
+.chat-deck { width: 100%; }
+.group-page-chat, .group-page-chat .group-chat { min-width: 0; }
+
+/* ===== 共有デッキの画面：コンセプト・採用理由・ゾーン ===== */
+.deck-view-about { max-width: 1068px; margin: 0 auto 14px; padding: 12px 16px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; display: flex; flex-direction: column; gap: 8px; }
+.deck-view-about[hidden] { display: none; }
+.deck-view-about h3 { margin: 0; font-size: .9rem; color: #334155; }
+.deck-view-about p { margin: 0; font-size: .9rem; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.deck-view-note { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 10px; align-items: start; }
+.deck-view-note strong { font-size: .85rem; }
+.deck-zone-head { grid-column: 1 / -1; margin: 8px 0 0; font-size: .85rem; font-weight: 700; color: #334155; }
+@media (max-width: 768px) { .deck-view-about { margin-left: 12px; margin-right: 12px; } }
+
+/* ===== フレンド・譲渡（friends.js） ===== */
+.group-tab .group-unread { display: inline-block; margin-left: 6px; }
+.friends-page .group-list { margin-bottom: 14px; }
+.friends-page .group-empty { margin-bottom: 14px; }
+.friends-card .group-avatar { width: 48px; height: 48px; }
+.friends-small { padding: 6px 12px; font-size: .82rem; }
+.friends-code { font-size: 1.1rem; }
+.group-link { border: 0; background: none; padding: 6px 8px; font: inherit; font-size: .82rem; color: #1d6f91; cursor: pointer; }
+.trade-switch { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; cursor: pointer; }
+.trade-switch input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+.trade-switch strong { display: block; font-size: .9rem; }
+.trade-switch small { display: block; font-size: .78rem; line-height: 1.5; color: #64748b; }
+.trade-switch.is-disabled { opacity: .5; cursor: default; }
+.home-trade-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+@media (min-width: 769px) { .home-trade-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.trade-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.trade-row.is-todo { border-color: #9dccdf; background: #eef7fb; }
+.trade-row img { width: 38px; aspect-ratio: 63/88; object-fit: cover; border-radius: 3px; background: #e2e8f0; flex: none; }
+.trade-row-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.trade-row-text strong { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trade-row-text small { font-size: .78rem; color: #64748b; }
+.trade-tag { flex: none; padding: 2px 9px; border-radius: 999px; background: #e2e8f0; color: #334155; font-size: .72rem; font-weight: 700; }
+.trade-tag.is-proposed, .trade-tag.is-accepted { background: #fef3c7; color: #92400e; }
+.trade-tag.is-lent { background: #e0e7ff; color: #3730a3; }
+.trade-tag.is-completed, .trade-tag.is-returned { background: #dcfce7; color: #166534; }
+.trade-match { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.trade-match-ops { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.trade-match-ops button { padding: 6px 12px; font-size: .8rem; }
+.trade-cards { display: flex; flex-wrap: wrap; gap: 10px; }
+.trade-card { position: relative; display: block; width: 76px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: center; }
+.trade-card.is-small { width: 54px; flex: none; }
+.trade-card.is-small .trade-card-name { display: none; }
+.trade-card img { display: block; width: 100%; aspect-ratio: 63/88; object-fit: contain; border-radius: 4px; background: #e2e8f0; }
+.trade-card-count { position: absolute; top: 3px; right: 3px; padding: 0 6px; border-radius: 9px; background: #0f3443; color: #fff; font-size: .7rem; font-weight: 700; line-height: 18px; }
+.trade-card-name { display: block; font-size: .68rem; line-height: 1.3; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trade-pick { width: 92px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.trade-side { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.trade-choice { display: flex; gap: 6px; }
+.trade-choice-btn { flex: 1; padding: 9px 8px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; color: #334155; font: inherit; font-size: .84rem; font-weight: 700; cursor: pointer; }
+.trade-choice-btn[aria-pressed="true"] { background: #e3f2f8; border-color: #3f87a6; color: #0f3443; }
+.trade-note { width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 9px; font: inherit; font-size: 16px; resize: vertical; }
+.trade-due { display: flex; align-items: center; gap: 10px; font-size: .9rem; font-weight: 700; }
+.trade-date { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 9px; font: inherit; font-size: 16px; }
+.trade-body { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; }
+.trade-body h4 { margin: 0; }
+.trade-kind { padding: 3px 12px; border-radius: 999px; background: #0f3443; color: #fff; font-size: .84rem; font-weight: 700; }
+.trade-kind.is-lend { background: #3730a3; }
+.trade-due-text { margin: 0; font-weight: 700; color: #3730a3; }
+.trade-note-text { margin: 0; font-size: .88rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.trade-confirm-lead, .trade-state { margin: 0; font-weight: 700; }
+.trade-ops { display: flex; flex-direction: column; gap: 8px; }
+.trade-ops:empty { display: none; }
+.trade-log { margin: 0; padding-left: 18px; font-size: .82rem; line-height: 1.8; color: #475569; }
+.trade-rules { margin: 0; padding-left: 20px; line-height: 1.9; font-size: .92rem; }
+.friend-collection-search { flex: none !important; width: 100%; border: 1px solid #cbd5e1 !important; border-radius: 10px; padding: 9px 12px !important; background: #fff !important; }
+.friend-collection-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 12px 8px; }
+.friend-collection-item { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; }
+.friend-collection-item .trade-card { width: 100%; }
+.friend-collection-item .share-primary { padding: 5px 8px; font-size: .74rem; white-space: nowrap; }
+.chat-trade:disabled { cursor: default; opacity: .8; }

@@ -52,11 +52,22 @@ function buildCardFaces(card) {
     ...fields.map(field => Array.isArray(card[field]) ? card[field].length : 1)
   );
 
+  // 公式データは、値のない面を飛ばして詰めて並べている（例：ウエポン＋クリーチャーのパワーは1つだけ）。
+  // 数が足りない時は、パワーと種族を持つ「クリーチャー」の面に割り当てる。
+  const creatureFaces = asArray(card.card_type).map((type, i) => (String(type || '').includes('クリーチャー') ? i : -1)).filter(i => i >= 0);
+  const creatureValue = (field, index) => {
+    const values = card[field];
+    if (!Array.isArray(values)) return index === 0 ? values : '';
+    if (values.length >= faceCount || creatureFaces.length < values.length) return values[index];
+    const at = creatureFaces.indexOf(index);
+    return at >= 0 ? values[at] : undefined;
+  };
+
   return Array.from({ length: faceCount }, (_, index) => ({
     card_type: Array.isArray(card.card_type) ? card.card_type[index] : (index === 0 ? card.card_type : ''),
     cost: Array.isArray(card.cost) ? card.cost[index] : (index === 0 ? card.cost : ''),
-    power: Array.isArray(card.power) ? card.power[index] : (index === 0 ? card.power : ''),
-    race: Array.isArray(card.race) ? card.race[index] : (index === 0 ? card.race : ''),
+    power: creatureValue('power', index),
+    race: creatureValue('race', index),
     rarity: Array.isArray(card.rarity) ? card.rarity[index] : (index === 0 ? card.rarity : ''),
     text: Array.isArray(card.text) ? card.text[index] : (index === 0 ? card.text : ''),
     civilizations: asArray(civilizations[index] || []).filter(Boolean)
@@ -75,12 +86,14 @@ function faceMatchesNumberRange(face, powerMin, powerMax, costMin, costMax) {
 async function loadCards() {
   try {
     // Readings (読み仮名) collected from デュエル・マスターズ Wiki; optional, search works without them.
-    const [response, readingData] = await Promise.all([
-      fetch('./all_cards.json'),
-      fetch('./data/readings.json').then(r => (r.ok ? r.json() : null)).catch(() => null)
+    // Names of the back faces (tools/fetch_face_names.py); optional too.
+    const optional = path => fetch(path).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const [response, readingData, faceNameData] = await Promise.all([
+      fetch('./all_cards.json'), optional('./data/readings.json'), optional('./data/face_names.json')
     ]);
     const rawCards = await response.json();
     const readingMap = (readingData && readingData.readings) || {};
+    const faceNameMap = (faceNameData && faceNameData.names) || {};
     
     // ★事前に各カードに正規化済みプロパティ（インデックス）を付与して高速化する！
     allCards = rawCards.map(card => {
@@ -88,11 +101,14 @@ async function loadCards() {
       let civList = faces.flatMap(face => face.civilizations.flatMap(c => String(c).split('/')));
       civList = [...new Set(civList)];
 
-      const reading = card.ruby || card.card_ruby || readingMap[String(card.name || '').split(/[(（]/)[0].trim()] || '';
+      const baseName = String(card.name || '').split(/[(（]/)[0].trim();
+      const reading = card.ruby || card.card_ruby || readingMap[baseName] || '';
+      const faceNames = faceNameMap[baseName] || [];
+      faces.forEach((face, i) => { face.name = faceNames[i] || (i === 0 ? baseName : ''); });
       return {
         ...card,
         ruby: reading,
-        _nameNorm: normalizeQuery(card.name || ""),
+        _nameNorm: [card.name || "", ...faceNames.slice(1)].map(normalizeQuery).join('|'),
         _codeNorm: normalizeQuery(card.product_code || ""),
         _raceNorm: normalizeQuery(faces.map(face => face.race)),
         _textNorm: normalizeQuery(card.card_text || faces.map(face => face.text)),
@@ -401,6 +417,18 @@ function matchesFreeWordInSameAbility(card, keywords) {
 
 // ★★★★★ フリーワード検索用関数ここまで ★★★★★
 
+// 裏面のあるカードで、検索に当てはまった面の番号（0＝表）。表も当てはまる時と、分からない時は表にする。
+function matchedFaceIndex(card, keywords) {
+  const faces = card._faces || buildCardFaces(card);
+  if (!keywords || !keywords.length || faces.length < 2 || !window.TCGCardFaces || !window.TCGCardFaces.isDouble(card)) return 0;
+  const codeNorm = card._codeNorm || '', frontName = normalizeQuery(card.name || '') + '|' + (card._rubyNorm || '');
+  const index = faces.findIndex((face, i) => {
+    const fields = [i === 0 ? frontName : normalizeQuery(face.name), codeNorm, ...[face.card_type, face.race, face.text, face.civilizations].map(normalizeQuery)];
+    return keywords.every(keyword => fields.some(field => field.includes(keyword)));
+  });
+  return Math.max(0, index);
+}
+
 function matchesUnifiedSearch(card, keywords) {
 
   if (!keywords || keywords.length === 0) {
@@ -604,7 +632,9 @@ const uniqueCheckbox = document.getElementById('uniqueModeCheckbox');
   // ★ userCollectionのキーになる正式なカード名
   cardEl.dataset.cardName = card.name;
 
-  const imageUrl = card.image_url || card.image || card.img || '';
+  const frontImage = card.image_url || card.image || card.img || '';
+    const faceIndex = matchedFaceIndex(card, [...normalizedKeywords, ...subQueryKeywords]);
+    const imageUrl = faceIndex ? window.TCGCardFaces.faceImage(card, faceIndex) : frontImage;
     const productCode = card.product_code || '26EX2 70/89';
 
     const cardName = card.name;
@@ -624,6 +654,8 @@ const uniqueCheckbox = document.getElementById('uniqueModeCheckbox');
       displayName = match[1].trim();
       displayCode = match[2].trim();
     }
+    const faceName = faceIndex ? ((card._faces || [])[faceIndex] || {}).name : '';
+    if (faceName) displayName = faceName;
 
     cardEl.innerHTML = `
       <img src="${imageUrl}" alt="${displayName}" loading="lazy">
@@ -635,10 +667,15 @@ const uniqueCheckbox = document.getElementById('uniqueModeCheckbox');
     `;
 
     cardEl.dataset.cardName = card.name;
+    if (faceIndex) {
+      const faceImg = cardEl.querySelector('img');
+      faceImg.addEventListener('error', () => { faceImg.src = frontImage; }, { once: true });
+    }
 
     cardEl.addEventListener('click', () => {
       openCardModal({
-        image: imageUrl,
+        image: frontImage,
+        face: faceIndex,
         name: card.name,
         code: productCode,
         price: currentPriceText,
@@ -1026,13 +1063,19 @@ function setupNavigationAndSearch() {
 const modal = document.getElementById('card-modal');
 const modalCloseBtn = document.getElementById('modal-close-btn');
 
-function renderModalCardText(card) {
+// faceIndex: 裏面のあるカードで表示中の面（省略時は全部の面をまとめて出す）
+function modalFaces(card, faceIndex) {
+  const faces = card ? (card._faces || buildCardFaces(card)) : [];
+  return faceIndex != null && faces[faceIndex] ? [faces[faceIndex]] : faces;
+}
+
+function renderModalCardText(card, faceIndex) {
   const section = document.getElementById('modal-card-text-section');
   const container = document.getElementById('modal-card-text');
   if (!section || !container) return;
 
   container.replaceChildren();
-  const faces = card ? (card._faces || buildCardFaces(card)) : [];
+  const faces = modalFaces(card, faceIndex);
   const facesWithText = faces.filter(face => String(face.text || '').trim());
   section.hidden = facesWithText.length === 0;
 
@@ -1054,12 +1097,12 @@ function renderModalCardText(card) {
   });
 }
 
-function renderModalCardSpecs(card) {
+function renderModalCardSpecs(card, faceIndex) {
   const container = document.getElementById('modal-card-specs');
   if (!container) return;
   container.replaceChildren();
 
-  const faces = card ? (card._faces || buildCardFaces(card)) : [];
+  const faces = modalFaces(card, faceIndex);
   const formatValues = field => {
     const values = faces.map(face => {
       const value = face[field];
@@ -1129,8 +1172,19 @@ document.addEventListener('click', e => {
   stepModalOwnership(btn.closest('.modal-own-row').dataset.list, Number(btn.dataset.step));
 });
 
+// 開いているダイアログがあればその中に移して、カード詳細がダイアログの下に隠れないようにする
+function placeCardModal() {
+  const dialogs = document.querySelectorAll('dialog[open]');
+  const parent = dialogs[dialogs.length - 1] || document.body;
+  const zoom = document.getElementById('image-zoom-modal') || placeCardModal.zoom;
+  placeCardModal.zoom = zoom;
+  if (modal.parentElement !== parent) parent.append(modal);
+  if (zoom && zoom.parentElement !== parent) parent.append(zoom);
+}
+
 function openCardModal(cardData) {
   if (!modal) return;
+  placeCardModal();
   
   console.log("クリックされたカード名:", JSON.stringify(cardData.name));
   console.log("priceDataにあるか？:", priceData[cardData.name] ? "あるよ！" : "ないよ！");
@@ -1141,9 +1195,17 @@ function openCardModal(cardData) {
   document.getElementById('modal-card-price').textContent = cardData.price;
   const sourceCard = cardData.cardData || allCards.find(card => card.name === cardData.name);
   // 裏面があるカード（サイキック・ドラグハートなど）はスワイプ／ボタンで裏返せる
-  window.TCGCardFaces?.attach(document.getElementById('modal-card-img'), sourceCard);
-  renderModalCardSpecs(sourceCard);
-  renderModalCardText(sourceCard);
+  // 面を変えるたびに、名前・種類・文明・テキストなども表示中の面に合わせる
+  const showFace = index => {
+    const face = index != null && ((sourceCard && sourceCard._faces) || [])[index];
+    const code = String((sourceCard && sourceCard.name) || '').match(/[(（][^()（）]*[)）]\s*$/);
+    document.getElementById('modal-card-title').textContent = face && index > 0
+      ? (face.name || `${cardData.name}（裏面）`) + (face.name && code ? code[0] : '') : cardData.name;
+    renderModalCardSpecs(sourceCard, index);
+    renderModalCardText(sourceCard, index);
+  };
+  showFace(null);
+  window.TCGCardFaces?.attach(document.getElementById('modal-card-img'), sourceCard, { start: cardData.face || 0, onFace: showFace });
   renderModalOwnership(sourceCard);
   
   // === ここからショップ情報を動的に組み立てるよ！ ===
@@ -1831,8 +1893,16 @@ function renderFavoriteCards() {
   });
 }
 
+// コレクションの枚数が増えた分だけ、同じカードをほしいものから減らす（lists-core.js）。
+let collectionBefore = null;
 function saveCollection() {
   localStorage.setItem('tcg_collection', JSON.stringify(userCollection));
+  const settled = window.TCGListsCore ? window.TCGListsCore.settle(userFavorite, collectionBefore || {}, userCollection) : [];
+  collectionBefore = { ...userCollection };
+  if (settled.length) {
+    saveFavorite();
+    document.dispatchEvent(new CustomEvent('tcg:lists-changed', { detail: { list: 'favorite', names: settled } }));
+  }
   window.TCGSync?.schedule();
 }
 
@@ -1840,7 +1910,7 @@ function saveCollection() {
 document.addEventListener('tcg:data-synced', e => {
   const changed = (e && e.detail) || {};
   try {
-    if (changed.collection) userCollection = JSON.parse(localStorage.getItem('tcg_collection')) || {};
+    if (changed.collection) { userCollection = JSON.parse(localStorage.getItem('tcg_collection')) || {}; collectionBefore = { ...userCollection }; }
     if (changed.favorite) userFavorite = JSON.parse(localStorage.getItem('tcg_favorite')) || {};
   } catch (err) { return; }
   if (changed.collection && document.body.classList.contains('collection-mode')) renderCollectionCards();
@@ -1848,6 +1918,7 @@ document.addEventListener('tcg:data-synced', e => {
 });
 
 let userCollection = JSON.parse(localStorage.getItem('tcg_collection')) || {};
+collectionBefore = { ...userCollection };
 
 // ==========================
 // ★ 相場モード（全カード対象の上昇・下落ランキング）のロジック

@@ -12,6 +12,7 @@
   ];
   const $ = id => document.getElementById(id);
   let user = null, authKnown = false, groups = [], currentId = null, loading = false, loadError = '', menuOpen = false;
+  let tab = 'groups'; // 'groups' | 'friends' (friends.js draws the friends tab)
 
   // ---------- small DOM helpers ----------
   function el(tag, cls, text) {
@@ -83,12 +84,24 @@
     loading = true; loadError = ''; render();
     try {
       const client = await sb();
-      const cols = 'id,name,invite_code,owner_id,created_at,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at)';
-      let { data, error } = await client.from('groups').select(cols.replace('created_at,', 'created_at,icon_url,')).order('created_at', { ascending: false });
-      // Before supabase/004_icons.sql is run there is no icon column; load the rest as before.
-      if (error && /icon_url|42703|PGRST204/.test(String(error.message) + error.code)) ({ data, error } = await client.from('groups').select(cols).order('created_at', { ascending: false }));
+      // Newest columns first; each fallback is for a database where a later supabase/*.sql is not run yet.
+      const selects = [
+        'id,name,invite_code,owner_id,created_at,icon_url,kind,trade_enabled,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at,trade_send,trade_accept,collection_visible)',
+        'id,name,invite_code,owner_id,created_at,icon_url,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at)',
+        'id,name,invite_code,owner_id,created_at,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at)'
+      ];
+      let data = null, error = null;
+      for (const cols of selects) {
+        ({ data, error } = await client.from('groups').select(cols).order('created_at', { ascending: false }));
+        if (!error || !/icon_url|kind|trade_|collection_visible|42703|PGRST204/.test(String(error.message) + error.code)) break;
+      }
       if (error) throw error;
       groups = (data || []).map(g => ({ ...g, members: (g.group_members || []).sort((a, b) => (a.role === 'owner' ? -1 : b.role === 'owner' ? 1 : String(a.joined_at).localeCompare(String(b.joined_at)))) }));
+      // A one-to-one chat with a friend is shown under the friend's name and picture.
+      groups.filter(g => g.kind === 'dm').forEach(g => {
+        const friend = g.members.find(m => m.user_id !== me());
+        g.friend = friend || null; g.name = friend ? friend.display_name : 'フレンド'; g.icon_url = friend ? friend.avatar_url : null;
+      });
       if (currentId && !groups.some(g => g.id === currentId)) currentId = null;
     } catch (e) { loadError = friendly(e); }
     loading = false; render();
@@ -124,8 +137,20 @@
     return box;
   }
 
+  function tabs() {
+    const row = el('div', 'group-tabs'); row.setAttribute('role', 'tablist');
+    for (const [key, label, n] of [['groups', 'グループ', 0], ['friends', 'フレンド', window.TCGFriends?.badge() || 0]]) {
+      const b = btn(label, 'group-tab', () => { tab = key; render(); }); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(tab === key));
+      const unread = n + groups.filter(g => (g.kind === 'dm') === (key === 'friends')).reduce((sum, g) => sum + (window.TCGChat?.unreadFor(g.id) || 0), 0);
+      if (unread) b.append(el('span', 'group-unread', unread > 99 ? '99+' : String(unread)));
+      row.append(b);
+    }
+    return row;
+  }
   function list() {
     const wrap = el('section', 'group-page');
+    if (window.TCGFriends?.available()) wrap.append(tabs()); else tab = 'groups';
+    if (tab === 'friends') { wrap.append(window.TCGFriends.page()); return wrap; }
     const head = el('div', 'group-head');
     head.append(el('h2', 'group-title', 'グループ'));
     const actions = el('div', 'group-head-actions');
@@ -134,11 +159,12 @@
     wrap.append(head);
     if (loading && !groups.length) wrap.append(el('p', 'group-note', '読み込み中…'));
     if (loadError) wrap.append(el('p', 'group-error', loadError));
-    if (!loading && !loadError && !groups.length) {
+    const shown = groups.filter(g => g.kind !== 'dm');
+    if (!loading && !loadError && !shown.length) {
       wrap.append(el('p', 'group-empty', 'まだグループがありません。「＋ グループを作る」で作るか、友達から届いた招待リンク・招待コードで参加できます。'));
     }
     const grid = el('div', 'group-list');
-    for (const g of groups) {
+    for (const g of shown) {
       const active = g.members.filter(m => !m.left_at);
       const card = btn('', 'group-card', () => { currentId = g.id; menuOpen = false; render(); window.scrollTo(0, 0); });
       const unread = window.TCGChat?.unreadFor(g.id) || 0;
@@ -158,11 +184,11 @@
   function detail(g) {
     const wrap = el('section', 'group-page');
     const head = el('div', 'group-head');
-    const back = btn('〈', 'group-back', () => { currentId = null; render(); });
-    back.setAttribute('aria-label', 'グループ一覧に戻る');
+    const back = btn('〈', 'group-back', () => { currentId = null; tab = g.kind === 'dm' ? 'friends' : 'groups'; render(); });
+    back.setAttribute('aria-label', g.kind === 'dm' ? 'フレンド一覧に戻る' : 'グループ一覧に戻る');
     const activeCount = g.members.filter(m => !m.left_at).length;
     const title = el('div', 'group-head-title');
-    title.append(el('h2', 'group-title', g.name), el('span', 'group-head-meta', `メンバー ${activeCount}人`));
+    title.append(el('h2', 'group-title', g.name), el('span', 'group-head-meta', g.kind === 'dm' ? 'フレンド' : `メンバー ${activeCount}人`));
     // The chat fills the page; members, invite and settings slide in from the side.
     const menuBtn = btn('', 'group-menu-btn', () => setMenu(true));
     menuBtn.setAttribute('aria-label', 'メンバー・招待・設定を開く'); menuBtn.setAttribute('aria-expanded', String(menuOpen)); menuBtn.setAttribute('aria-controls', 'group-drawer');
@@ -184,7 +210,7 @@
     const dname = el('div', 'group-drawer-name');
     dname.append(groupIcon(g, 'group-drawer-icon'), el('strong', '', g.name));
     dtitle.append(dname);
-    if (can(g, 'rename')) {
+    if (g.kind !== 'dm' && can(g, 'rename')) {
       const edits = el('div', 'group-drawer-edits');
       edits.append(btn('グループ名を変更', 'group-link', () => openRename(g)), btn('アイコンを変更', 'group-link', () => changeGroupIcon(g)));
       if (g.icon_url) edits.append(btn('アイコンを外す', 'group-link', () => changeGroupIcon(g, true)));
@@ -197,6 +223,9 @@
     wrap.append(backdrop, drawer);
     wrap.classList.toggle('is-menu-open', menuOpen);
     document.body.classList.toggle('group-menu-open', menuOpen);
+
+    if (window.TCGFriends?.available()) side.append(window.TCGFriends.settings(g, isOwner(g) && g.kind !== 'dm'));
+    if (g.kind === 'dm') { side.append(window.TCGFriends.friendMenu(g)); return wrap; }
 
     // Invite
     const invite = el('div', 'group-section');
@@ -235,6 +264,7 @@
       if (can(g, 'remove') && m.role !== 'owner' && m.user_id !== me()) ops.append(btn('外す', 'group-link group-danger-link', () => confirmAction(
         `${m.display_name} さんを外しますか？`, 'このグループが見えなくなります。これまでのメッセージは「退会したメンバー」として残ります。招待リンクがあれば、また参加できます。', '外す',
         async () => { await rpc('remove_member', { gid: g.id, member: m.user_id }); await load(); })));
+      if (m.user_id !== me() && window.TCGFriends?.available()) window.TCGFriends.memberActions(g, m).forEach(b => ops.append(b));
       li.append(avatar(m.avatar_url, m.display_name), info, ops);
       ul.append(li);
     }
@@ -457,7 +487,10 @@
   // Used by the home screen.
   function openGroup(id) {
     if (typeof switchView === 'function') switchView('group');
-    if (groups.some(g => g.id === id)) { currentId = id; menuOpen = false; render(); window.scrollTo(0, 0); }
+    const found = groups.find(g => g.id === id);
+    if (found) { tab = found.kind === 'dm' ? 'friends' : 'groups'; currentId = id; menuOpen = false; render(); window.scrollTo(0, 0); }
   }
-  window.TCGGroups = { icon: groupIcon, reload: load, render, open: openGroup, state: () => ({ user, authKnown, loading, loadError, groups }), create: () => { if (typeof switchView === 'function') switchView('group'); if (user) openCreate(); } };
+  window.TCGGroups = { icon: groupIcon, avatar, dialog, field, submitRow, confirmAction, copy,
+    showFriends: () => { if (typeof switchView === 'function') switchView('group'); currentId = null; tab = 'friends'; render(); },
+    reload: load, render, open: openGroup, state: () => ({ user, authKnown, loading, loadError, groups }), create: () => { if (typeof switchView === 'function') switchView('group'); if (user) openCreate(); } };
 })();

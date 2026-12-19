@@ -16,9 +16,50 @@
     const values = (Array.isArray(card.cost) ? card.cost : [card.cost]).map(v => parseInt(v, 10)).filter(Number.isFinite);
     return values.length ? Math.min(...values) : Number.MAX_SAFE_INTEGER;
   }
+  // Where a card goes: the 40-card deck, or one of the zones used in アドバンス.
+  // Limits from the official rules (100.3 / 100.4): 超次元 up to 8, same name up to 4; 超GR exactly 12, same name up to 2.
+  const ZONES = [
+    { id: 'main', label: 'デッキ', same: 4 },
+    { id: 'hyper', label: '超次元ゾーン', max: 8, same: 4 },
+    { id: 'gr', label: '超GRゾーン', max: 12, exact: 12, same: 2 },
+    { id: 'start', label: '最初からバトルゾーン' }
+  ];
+  function zoneOfTypes(types) {
+    const t = (Array.isArray(types) ? types : [types]).map(v => String(v || '')).join(' ');
+    if (!t.trim()) return null;
+    if (/サイキック|ドラグハート|デュエルメイト/.test(t)) return 'hyper';
+    if (/GRクリーチャー/.test(t)) return 'gr';
+    if (/禁断の鼓動|最終禁断|零龍/.test(t)) return 'start';
+    return 'main';
+  }
+  // Decks saved before zones existed have no zone in their snapshots; the card list fills it in.
+  let typeLookup = null;
+  function setTypeLookup(fn) { typeLookup = fn; }
+  function zoneOf(deck, key) {
+    const snap = (deck.cardSnapshots || {})[key];
+    return (snap && snap.zone) || (typeLookup && zoneOfTypes(typeLookup(key))) || 'main';
+  }
+  function zoneCopies(deck, zone) { return deck.cards.filter(c => zoneOf(deck, c.cardKey) === zone); }
+  // Zones in use, with their counts. The main deck is always listed.
+  function zones(deck) {
+    return ZONES.map(z => ({ ...z, count: zoneCopies(deck, z.id).length })).filter(z => z.id === 'main' || z.count);
+  }
+  // What the rules would not allow, as short messages (the deck can still be saved as a draft).
+  function ruleIssues(deck) {
+    const out = [];
+    for (const z of zones(deck)) {
+      if (z.max && z.count > z.max) out.push(`${z.label}が${z.count - z.max}枚超過`);
+      if (z.exact && z.count < z.exact) out.push(`${z.label}はあと${z.exact - z.count}枚`);
+      if (!z.same) continue;
+      const names = new Map();
+      zoneCopies(deck, z.id).forEach(copy => { const name = title(deck.cardSnapshots[copy.cardKey]); names.set(name, (names.get(name) || 0) + 1); });
+      for (const [name, n] of names) if (n > z.same) out.push(`${z.id === 'main' ? '' : z.label + 'の'}「${name}」が${n}枚（${z.same}枚まで）`);
+    }
+    return out;
+  }
   function snapshot(card) {
-    const match = String(card.name || '').match(/[(（](.*?)[)）]\s*$/);
-    return { id: card.id ?? null, detail_url: card.detail_url || '', name: String(card.name || '不明なカード'), image_url: card.image_url || card.image || card.img || '',
+    const match = String(card.name || '').match(/[(（](.*?)[)）]\s*$/), zone = card.zone || zoneOfTypes(card.card_type);
+    return { ...(zone && zone !== 'main' ? { zone } : {}), id: card.id ?? null, detail_url: card.detail_url || '', name: String(card.name || '不明なカード'), image_url: card.image_url || card.image || card.img || '',
       product_code: match ? match[1] : card.product_code || '', cost: card.cost ?? [] };
   }
   function create(name = '新しいデッキ') {
@@ -44,6 +85,7 @@
       delete deck.cardSnapshots[copy.cardKey];
       if (Array.isArray(deck.heroCardKeys)) deck.heroCardKeys = deck.heroCardKeys.filter(k => k !== copy.cardKey);
       if (deck.coverCardKey === copy.cardKey) deck.coverCardKey = null;
+      if (deck.heroNotes) delete deck.heroNotes[copy.cardKey];
       syncCover(deck);
     }
   }
@@ -80,17 +122,20 @@
     syncCover(deck);
     return deck.heroCardKeys.includes(key);
   }
-  // Candidates (採用候補) are a personal shortlist, independent of adoption, with their own snapshot.
-  function candidates(deck) { return Array.isArray(deck.candidates) ? deck.candidates : []; }
-  function isCandidate(deck, key) { return candidates(deck).some(c => c.cardKey === key); }
-  function toggleCandidate(deck, card) {
-    const key = cardKey(card), list = candidates(deck);
-    if (list.some(c => c.cardKey === key)) { deck.candidates = list.filter(c => c.cardKey !== key); return false; }
-    deck.candidates = [...list, { cardKey: key, snapshot: snapshot(card), addedAt: new Date().toISOString() }];
-    return true;
+  // The shortlist (採用候補) was removed. Decks saved with one keep the data; it is just not shown.
+  // What the deck is about (concept), and why each hero card is in it (heroNotes: cardKey → text).
+  const CONCEPT_MAX = 2000, NOTE_MAX = 500;
+  function concept(deck) { return typeof deck.concept === 'string' ? deck.concept : ''; }
+  function setConcept(deck, text) { deck.concept = String(text || '').slice(0, CONCEPT_MAX); }
+  function heroNote(deck, key) { return (deck.heroNotes && deck.heroNotes[key]) || ''; }
+  function setHeroNote(deck, key, text) {
+    const value = String(text || '').slice(0, NOTE_MAX);
+    const notes = { ...(deck.heroNotes || {}) };
+    if (value) notes[key] = value; else delete notes[key];
+    deck.heroNotes = notes;
   }
   function status(deck) {
-    const n = deck.cards.length;
+    const n = zoneCopies(deck, 'main').length;
     return { count: n, isForty: n === 40, excess: Math.max(0, n - 40), label: n === 40 ? '40枚' : n > 40 ? `${n - 40}枚超過・下書き` : `あと${40 - n}枚・下書き` };
   }
   function cover(deck) { return deck.cardSnapshots[deck.coverCardKey] || deck.cardSnapshots[deck.cards[0]?.cardKey] || null; }
@@ -112,6 +157,9 @@
       if (!Array.isArray(keys) || new Set(keys).size !== keys.length || keys.some(k => typeof k !== 'string' || !deck.cards.some(c => c.cardKey === k)) ||
         (deck.coverCardKey ?? null) !== (keys[0] ?? null)) throw new Error('主役カードの保存形式が不正です。');
     }
+    if (deck.concept !== undefined && (typeof deck.concept !== 'string' || deck.concept.length > CONCEPT_MAX)) throw new Error('コンセプトの保存形式が不正です。');
+    if (deck.heroNotes !== undefined && (!deck.heroNotes || typeof deck.heroNotes !== 'object' || Array.isArray(deck.heroNotes) ||
+      Object.values(deck.heroNotes).some(v => typeof v !== 'string' || v.length > NOTE_MAX))) throw new Error('採用理由の保存形式が不正です。');
     if (deck.candidates !== undefined) {
       const list = deck.candidates;
       if (!Array.isArray(list) || list.length > 1000 || new Set(list.map(c => c?.cardKey)).size !== list.length ||
@@ -157,12 +205,18 @@
       }
     }
     const pick = field => (same(mine[field], base[field]) ? theirs[field] : mine[field]);
-    for (const field of ['name', 'sort', 'format']) if (pick(field) !== undefined) out[field] = pick(field);
+    for (const field of ['name', 'sort', 'format', 'concept']) if (pick(field) !== undefined) out[field] = pick(field);
     const present = k => out.cards.some(c => c.cardKey === k);
     const heroList = same(heroes(mine), heroes(base)) ? heroes(theirs) : heroes(mine);
     if (Array.isArray(out.heroCardKeys) || Array.isArray(mine.heroCardKeys) || heroList.length) {
       out.heroCardKeys = [...new Set(heroList)].filter(present); syncCover(out);
     } else out.coverCardKey = null;
+    const notes = {};
+    for (const key of new Set([...Object.keys(theirs.heroNotes || {}), ...Object.keys(mine.heroNotes || {})])) {
+      const value = heroNote(mine, key) === heroNote(base, key) ? heroNote(theirs, key) : heroNote(mine, key);
+      if (value && present(key)) notes[key] = value;
+    }
+    if (theirs.heroNotes || mine.heroNotes) out.heroNotes = notes;
     return out;
   }
   // What changed between two versions, for the "who did what" history: card count changes and a rename.
@@ -183,5 +237,5 @@
     return parts.join('、');
   }
 
-  return { STORAGE_KEY, id, cardKey, title, cost, snapshot, create, clone, count, add, remove, setQuantity, orderedCopies, heroes, isHero, toggleHero, candidates, isCandidate, toggleCandidate, status, cover, validate, read, write, merge, changes, describeChange };
+  return { STORAGE_KEY, id, cardKey, title, cost, snapshot, create, clone, count, add, remove, setQuantity, orderedCopies, heroes, isHero, toggleHero, ZONES, zoneOfTypes, setTypeLookup, zoneOf, zoneCopies, zones, ruleIssues, CONCEPT_MAX, NOTE_MAX, concept, setConcept, heroNote, setHeroNote, status, cover, validate, read, write, merge, changes, describeChange };
 });

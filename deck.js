@@ -6,6 +6,7 @@
   const $ = id => document.getElementById(id);
   let decks = [], draft = null, savedSignature = null, loadedVersion = null, selected = null;
   let catalog = new Map(), limit = 60, queryTimer, storageError = '', activeDrag = null;
+  const CARD_BACK = 'images/card-back.svg'; // own design; replace the file to change it
   const DRAG_TYPE = 'application/x-tcg-deck-transfer';
   const civilizationIcons = [['光','light'],['水','water'],['火','fire'],['自然','nature'],['闇','dark'],['ゼロ','zero'],['多色','multi'],['単色','monochrome']];
   function el(tag, cls, text) {
@@ -21,14 +22,18 @@
     b.addEventListener('click', action);
     return b;
   }
-  function image(card, cls = '') {
+  // fallback: a card whose front is shown when the image does not load (used for back faces).
+  function image(card, cls = '', fallback = null) {
     const img = el('img', cls);
     img.alt = C.title(card);
     img.loading = 'lazy';
     img.draggable = false;
     if (card.image_url || card.image || card.img) img.src = card.image_url || card.image || card.img;
     else img.classList.add('deck-image-missing');
-    img.addEventListener('error', () => { img.removeAttribute('src'); img.classList.add('deck-image-missing'); }, { once: true });
+    img.addEventListener('error', () => {
+      if (fallback) { img.src = fallback.image_url || ''; return; }
+      img.removeAttribute('src'); img.classList.add('deck-image-missing');
+    }, { once: true });
     return img;
   }
   let feedbackTimer;
@@ -113,13 +118,14 @@
       const article = el('article', 'deck-list-item');
       const open = button('', 'deck-open', () => openEditor(decks.find(d => d.id === deck.id) || deck), deck.name + 'を編集');
       // Key cards (主役) fan out from the right in the order they were set: 1st right/front, 2nd middle, 3rd left.
-      // One key card (or none: the first card) keeps the three-copy fan.
+      // With fewer than three (none: the first card), card backs fill the places behind them.
       const fan = el('div', 'deck-cover-fan'), card = C.cover(deck);
       const keys = C.heroes(deck).map(k => deck.cardSnapshots[k]).filter(Boolean).slice(0, 3);
-      if (keys.length > 1) {
-        if (keys.length === 2) fan.append(el('span', 'deck-fan-gap'));
+      if (!keys.length && card) keys.push(card);
+      if (keys.length) {
+        for (let i = keys.length; i < 3; i++) { const back = el('img', 'deck-card-back'); back.src = CARD_BACK; back.alt = ''; fan.append(back); }
         keys.slice().reverse().forEach(k => { const img = image(k); img.alt = ''; fan.append(img); });
-      } else if (card) for (let i = 0; i < 3; i++) { const img = image(card); img.alt = ''; fan.append(img); }
+      }
       else fan.append(el('span', 'deck-empty-cover', '＋'));
       const icon = el('img', 'deck-cover-icon'); icon.src = 'images/nav-deck.svg'; icon.alt = ''; fan.append(icon);
       open.append(fan);
@@ -132,7 +138,8 @@
       });
       name.addEventListener('change', () => renameDeck(deck, name));
       const state = C.status(deck);
-      const meta = [el('p', 'deck-list-meta', `${state.count}/40枚　${state.label}`)];
+      const extra = C.zones(deck).filter(z => z.id !== 'main').map(z => `${z.label.replace('ゾーン', '')}${z.count}枚`).join('・');
+      const meta = [el('p', 'deck-list-meta', `${state.count}/40枚　${state.label}${extra ? '　＋' + extra : ''}`)];
       const heroNames = C.heroes(deck).map(k => C.title(deck.cardSnapshots[k] || {})).filter(Boolean);
       if (heroNames.length) { const label = el('p', 'deck-cover-label', '★ ' + heroNames.join('・')); label.title = '主役：' + heroNames.join('、'); meta.push(label); }
       const shareNote = window.TCGDeckShare?.listNote?.(deck.id);
@@ -196,11 +203,12 @@
     $('deck-name').value = draft.name; $('deck-sort').value = draft.sort;
     $('deck-query').value = ''; $('search-input').value = '';
     $('deck-reset-filters').click();
-    feedback(''); setPane('adopted'); setCandidatesOpen(false); renderEditor();
-    $('deck-name').focus();
+    feedback(''); setPane('adopted'); setSuggestOpen(false); setNotesOpen(Boolean(C.concept(draft))); renderEditor();
+    // On a phone, focusing the name would open the keyboard every time; there it waits for a tap.
+    if (!window.matchMedia?.('(pointer: coarse)').matches) $('deck-name').focus();
     emit('tcg:deck-opened', { deck: C.clone(draft), isNew: !deck });
   }
-  function resolved(key) { return catalog.get(key) || draft.cardSnapshots[key] || C.candidates(draft).find(c => c.cardKey === key)?.snapshot; }
+  function resolved(key) { return catalog.get(key) || draft.cardSnapshots[key]; }
   // quiet: automatic save during live co-editing (no message).
   function save(opts) {
     if (!draft) return;
@@ -233,21 +241,26 @@
     $('deck-state').textContent = state.label;
     $('deck-state').classList.toggle('is-over', state.excess > 0);
     updateSaveState();
-    const baseCounts = new Map();
-    draft.cards.forEach(copy => { const name = C.title(draft.cardSnapshots[copy.cardKey]); baseCounts.set(name, (baseCounts.get(name) || 0) + 1); });
-    const many = [...baseCounts].filter(([, n]) => n > 4);
-    $('deck-rule-warning').textContent = many.length ? '同名カードが5枚以上あります。' : '';
-    $('deck-rule-warning').hidden = !many.length;
-    $('deck-rule-alert').hidden = !many.length;
-    $('deck-rule-alert').textContent = many.length ? '同名5枚以上' : '';
-    $('deck-rule-alert').title = many.map(([name, n]) => `${name}：${n}枚`).join('\n');
+    const issues = C.ruleIssues(draft);
+    $('deck-rule-warning').textContent = issues.join('、');
+    $('deck-rule-warning').hidden = !issues.length;
+    $('deck-rule-alert').hidden = !issues.length;
+    $('deck-rule-alert').textContent = issues.length ? (issues.length > 1 ? `ルール確認 ${issues.length}件` : issues[0]) : '';
+    $('deck-rule-alert').title = issues.join('\n');
     $('deck-tab-count').textContent = `${state.count}/40`;
     $('deck-tab-count').classList.toggle('is-over', state.excess > 0);
-    renderStats();
+    renderStats(); renderNotes();
     const grid = $('deck-copies'); grid.replaceChildren();
     if (!draft.cards.length) grid.append(el('p', 'deck-empty', window.matchMedia?.('(max-width: 768px)').matches ? '「カードを探す」から＋でカードを追加' : '右のカードをここにドラッグして追加'));
-    const heroShown = new Set();
-    for (const copy of C.orderedCopies(draft)) {
+    // アドバンス: 超次元 / 超GR cards sit in their own zones, which appear only while they hold a card.
+    const heroShown = new Set(), used = C.zones(draft), ordered = C.orderedCopies(draft);
+    for (const zone of used) {
+    if (zone.id !== 'main') {
+      const head = el('p', 'deck-zone-head', zone.label); head.dataset.zone = zone.id;
+      head.append(el('span', 'deck-zone-count' + (zone.max && zone.count > zone.max ? ' is-over' : ''), zone.max ? `${zone.count}/${zone.max}` : `${zone.count}`));
+      grid.append(head);
+    }
+    for (const copy of ordered.filter(c => C.zoneOf(draft, c.cardKey) === zone.id)) {
       const card = resolved(copy.cardKey), tile = el('div', 'deck-copy'); tile.dataset.copyId = copy.id; tile.dataset.cardKey = copy.cardKey;
       const open = button('', 'deck-copy-open', () => showCard(copy.cardKey), C.title(card) + 'の詳細を表示');
       open.append(image(card));
@@ -259,37 +272,46 @@
       tile.append(open);
       grid.append(tile);
     }
-    renderCandidates();
+    }
     updateSearchBadges();
   }
-  function renderCandidates() {
-    const list = $('deck-candidates-list'), items = C.candidates(draft);
-    $('deck-candidates-count').textContent = String(items.length + suggestionCount);
-    list.replaceChildren();
-    if (!items.length && !suggestionCount) { list.append(el('p', 'deck-candidates-empty', 'カード詳細の「＋ 採用候補」か、検索結果をここへドラッグして追加できます。共有したデッキには、みんなからの構築提案もここに届きます。')); return; }
-    for (const item of items) {
-      const card = resolved(item.cardKey), n = C.count(draft, item.cardKey);
-      const tile = el('div', 'deck-candidate'); tile.dataset.cardKey = item.cardKey;
-      const open = button('', 'deck-candidate-open', () => showCard(item.cardKey), C.title(card) + 'の詳細を表示（採用候補）');
-      open.append(image(card));
-      if (n) open.append(el('span', 'deck-candidate-badge', `採用${n}`));
-      open.append(el('span', 'deck-candidate-name', C.title(card)));
-      makeDraggable(open, { kind: 'candidate', key: item.cardKey });
-      tile.append(open);
-      list.append(tile);
-    }
+  // ---------- コンセプトと、主役カードの採用理由 ----------
+  // The boxes are rebuilt only when the heroes change, so typing is never interrupted by a redraw.
+  let notesFor = null;
+  function renderNotes() {
+    const box = $('deck-notes-body'), keys = C.heroes(draft), sign = draft.id + '|' + keys.join('|');
+    const conceptBox = $('deck-concept');
+    if (document.activeElement !== conceptBox) conceptBox.value = C.concept(draft);
+    if (notesFor !== sign) {
+      notesFor = sign;
+      const list = $('deck-hero-notes'); list.replaceChildren();
+      if (!keys.length) list.append(el('p', 'deck-notes-empty', 'カード詳細の☆で主役にすると、そのカードの採用理由をここに書けます。'));
+      for (const key of keys) {
+        const card = resolved(key), row = el('div', 'deck-hero-note');
+        const open = button('', 'deck-hero-note-card', () => showCard(key), C.title(card) + 'の詳細を表示'); open.append(image(card));
+        const text = el('textarea', 'deck-hero-note-text'); text.rows = 2; text.maxLength = C.NOTE_MAX; text.dataset.heroKey = key;
+        text.placeholder = `${C.title(card)}の採用理由`; text.setAttribute('aria-label', `${C.title(card)}の採用理由`);
+        text.value = C.heroNote(draft, key);
+        text.addEventListener('input', () => { if (!draft) return; C.setHeroNote(draft, key, text.value); updateSaveState(); });
+        row.append(open, text); list.append(row);
+      }
+    } else $('deck-hero-notes').querySelectorAll('.deck-hero-note-text').forEach(t => { if (document.activeElement !== t) t.value = C.heroNote(draft, t.dataset.heroKey); });
+    box.dataset.ready = '1';
   }
-  // Open build suggestions (deck-share.js) are counted with the shortlist; a badge marks them.
-  let suggestionCount = 0;
-  function setSuggestionCount(n) {
-    suggestionCount = Math.max(0, Number(n) || 0);
-    const badge = $('deck-candidates-new'); badge.hidden = !suggestionCount; badge.textContent = suggestionCount ? `提案${suggestionCount}` : '';
-    if (draft) renderCandidates();
+  function setNotesOpen(open) {
+    $('deck-notes-toggle').setAttribute('aria-expanded', String(open));
+    $('deck-notes-body').hidden = !open;
   }
-  function setCandidatesOpen(open) {
-    $('deck-candidates-toggle').setAttribute('aria-expanded', String(open));
-    $('deck-candidates-body').hidden = !open;
-    $('deck-candidates').classList.toggle('is-open', open);
+  // Build suggestions (deck-share.js): the section shows only for shared decks; a badge marks open ones.
+  function setSuggestionCount(n, shared) {
+    const count = Math.max(0, Number(n) || 0);
+    $('deck-suggest-section').hidden = !shared;
+    const badge = $('deck-suggest-new'); badge.hidden = !count; badge.textContent = count ? `新着${count}` : '';
+  }
+  function setSuggestOpen(open) {
+    $('deck-suggest-toggle').setAttribute('aria-expanded', String(open));
+    $('deck-suggest-body').hidden = !open;
+    $('deck-suggest-section').classList.toggle('is-open', open);
   }
   function updateSearchBadges() {
     if (!draft) return;
@@ -305,7 +327,6 @@
   function clearDrag() {
     activeDrag = null;
     $('deck-copies').classList.remove('is-drag-over');
-    $('deck-candidates').classList.remove('is-drag-over');
     $('deck-catalog').classList.remove('is-remove-over');
   }
   function makeDraggable(node, data) {
@@ -313,7 +334,7 @@
     node.addEventListener('dragstart', e => {
       activeDrag = { ...data, deckId: draft.id };
       e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(activeDrag));
-      // Only deck copies move; catalog and candidate cards are copied in, and dropEffect must match.
+      // Only deck copies move; catalog cards are copied in, and dropEffect must match.
       e.dataTransfer.effectAllowed = data.kind === 'deck' ? 'move' : 'copy';
     });
     node.addEventListener('dragend', clearDrag);
@@ -361,15 +382,13 @@
   function zoneAt(x, y) {
     const target = document.elementFromPoint(x, y), kind = activeDrag?.kind;
     if (!target) return null;
-    if ((kind === 'catalog' || kind === 'candidate') && $('deck-copies').contains(target)) return 'deck';
-    if (kind === 'catalog' && $('deck-candidates').contains(target)) return 'candidates';
+    if (kind === 'catalog' && $('deck-copies').contains(target)) return 'deck';
     if (kind === 'deck' && ($('deck-catalog').contains(target) || $('deck-search-shelf').contains(target))) return 'catalog';
     return null;
   }
   function markZone() {
     const zone = touchDrag.zone = zoneAt(touchDrag.x, touchDrag.y);
     $('deck-copies').classList.toggle('is-drag-over', zone === 'deck');
-    $('deck-candidates').classList.toggle('is-drag-over', zone === 'candidates');
     $('deck-catalog').classList.toggle('is-remove-over', zone === 'catalog');
   }
   function moveTouchDrag(x, y) {
@@ -383,17 +402,28 @@
     document.body.classList.remove('deck-touch-dragging');
     clearDrag();
     if (!drop || !data) return;
-    if (zone === 'deck') addToDeck(data); else if (zone === 'candidates') addToCandidates(data); else if (zone === 'catalog') removeFromDeck(data);
+    if (zone === 'deck') addToDeck(data); else if (zone === 'catalog') removeFromDeck(data);
   }
   function addToDeck(data) {
-    const card = data?.kind === 'catalog' ? catalog.get(data.key) : data?.kind === 'candidate' && draft ? resolved(data.key) : null;
-    if (card && draft) { C.add(draft, card); renderEditor(); feedback(C.title(card) + 'を1枚追加しました。'); }
-  }
-  function addToCandidates(data) {
     const card = data?.kind === 'catalog' ? catalog.get(data.key) : null;
-    if (!card || !draft) return;
-    if (C.isCandidate(draft, data.key)) { feedback(C.title(card) + 'はすでに採用候補です。'); return; }
-    C.toggleCandidate(draft, card); setCandidatesOpen(true); renderEditor(); feedback(C.title(card) + 'を採用候補に追加しました。');
+    if (card && draft) { C.add(draft, card); renderEditor(); feedback(C.title(card) + 'を1枚追加しました。' + wantIfUnowned(card)); }
+  }
+  // 未所持カードモード: while it is on, adding a card also puts the copies I am missing on the wanted list.
+  const UNOWNED_KEY = 'tcg_deck_unowned_mode_v1';
+  let unownedMode = false;
+  function setUnownedMode(on) {
+    unownedMode = Boolean(on);
+    $('deck-unowned-toggle').setAttribute('aria-pressed', String(unownedMode));
+    try { localStorage.setItem(UNOWNED_KEY, unownedMode ? '1' : '0'); } catch (e) { /* not remembered */ }
+  }
+  function wantIfUnowned(card) {
+    const stores = ownedStores(), L = window.TCGListsCore;
+    if (!unownedMode || !draft || !L || !stores.favorite || !stores.collection || !card || !card.name) return '';
+    const name = C.title(card), inDeck = draft.cards.filter(c => C.title(resolved(c.cardKey) || {}) === name).length;
+    const before = stores.favorite.map[card.name], added = L.wantMissing(stores.favorite.map, stores.collection.map, card.name, inDeck);
+    if (!added) return '';
+    try { stores.favorite.save(); emit('tcg:lists-changed', { list: 'favorite', name: card.name }); return `足りない${added}枚をほしいものに入れました。`; }
+    catch (e) { if (before == null) delete stores.favorite.map[card.name]; else stores.favorite.map[card.name] = before; return 'ほしいものには保存できませんでした。'; }
   }
   function removeFromDeck(data) {
     const copy = data?.kind === 'deck' ? draft?.cards.find(c => c.id === data.copyId) : null;
@@ -407,20 +437,29 @@
       return data && data.deckId === draft.id ? data : null;
     } catch { return null; }
   }
-  function showCard(key) {
+  function showCard(key, startFace) {
     selected = key;
     const card = resolved(key), dialog = $('deck-card-dialog');
     $('deck-dialog-title').textContent = C.title(card);
     $('deck-dialog-code').textContent = C.snapshot(card).product_code;
     const img = $('deck-dialog-image'); img.src = card.image_url || card.image || card.img || ''; img.alt = C.title(card);
-    window.TCGCardFaces?.attach(img, catalog.get(key) || card);
-    const faces = card._faces || buildCardFaces(card), specs = $('deck-dialog-specs'); specs.replaceChildren();
+    showFaceInfo(card, null);
+    // Turning the card over also switches the name, civilization, specs and text to the side shown.
+    window.TCGCardFaces?.attach(img, catalog.get(key) || card, { start: startFace || 0, onFace: i => { if (selected === key) showFaceInfo(card, i); } });
+    refreshQuantity();
+    if (!dialog.open) dialog.showModal();
+  }
+  // index: the side being shown; null shows every face together (twinpacts, one-sided cards).
+  function showFaceInfo(card, index) {
+    const all = card._faces || buildCardFaces(card), one = index != null && all[index];
+    const faces = one ? [all[index]] : all, specs = $('deck-dialog-specs'); specs.replaceChildren();
+    $('deck-dialog-title').textContent = one && index > 0 ? all[index].name || `${C.title(card)}（裏面）` : C.title(card);
     const civ = civilizationIcons.find(([name]) => name === faces[0]?.civilizations?.[0]);
     $('deck-dialog-civ').src = `images/icon-civ-${civ?.[1] || 'zero'}.svg`;
     $('deck-dialog-civ').alt = faces[0]?.civilizations?.join(' / ') || '文明';
     faces.forEach((face, i) => {
       const table = el('table', 'deck-spec-table');
-      if (faces.length > 1) table.append(el('caption', '', `第${i + 1}面`));
+      if (all.length > 1) table.append(el('caption', '', `第${(one ? index : i) + 1}面`));
       const row = values => {
         const tr = el('tr');
         values.forEach(([tag, value, span]) => { const cell = el(tag, '', String(value || '—')); if (span) cell.colSpan = span; tr.append(cell); });
@@ -432,8 +471,6 @@
       specs.append(table);
     });
     $('deck-dialog-text').textContent = faces.map(f => f.text || '').filter(Boolean).join('\n\n') || 'テキスト情報がありません。';
-    refreshQuantity();
-    if (!dialog.open) dialog.showModal();
   }
   function refreshQuantity() {
     if (!draft || !selected) return;
@@ -444,11 +481,6 @@
     $('deck-set-cover').textContent = active ? '★' : '☆';
     $('deck-set-cover').title = n === 0 ? 'デッキに採用すると主役に設定できます' : active ? '主役から外す' : '主役に設定';
     $('deck-set-cover').setAttribute('aria-pressed', String(active));
-    const candidate = C.isCandidate(draft, selected);
-    $('deck-toggle-candidate').textContent = candidate ? '✓' : '＋';
-    $('deck-toggle-candidate').setAttribute('aria-pressed', String(candidate));
-    $('deck-toggle-candidate').setAttribute('aria-label', candidate ? '採用候補から外す' : '採用候補に追加');
-    $('deck-candidate-label').textContent = candidate ? '候補に登録済み' : '採用候補';
     refreshOwned();
   }
   // Collection/favorite live in app.js (keyed by full card name). They are absent in the minimal test host.
@@ -497,14 +529,15 @@
   function changeQuantity(n) {
     if (!draft || !selected) return;
     const card = resolved(selected);
-    try { C.setQuantity(draft, card, n); renderEditor(); refreshQuantity(); feedback(C.title(card) + 'の採用枚数を変更しました。'); }
+    const more = n > C.count(draft, selected);
+    try { C.setQuantity(draft, card, n); const note = more ? wantIfUnowned(card) : ''; renderEditor(); refreshQuantity(); feedback(C.title(card) + 'の採用枚数を変更しました。' + note); }
     catch (e) { feedback(e.message, true); refreshQuantity(); }
   }
   function stepCard(key, delta) {
     if (!draft) return;
     const card = catalog.get(key) || resolved(key), n = C.count(draft, key) + delta;
     if (!card || n < 0) return;
-    try { C.setQuantity(draft, card, n); renderEditor(); feedback(`${C.title(card)}：${n}枚`); }
+    try { C.setQuantity(draft, card, n); renderEditor(); feedback(`${C.title(card)}：${n}枚` + (delta > 0 && wantIfUnowned(card) || '').replace(/^(?=.)/, '。')); }
     catch (e) { feedback(e.message, true); }
   }
   const CIV_ORDER = ['光', '水', '闇', '火', '自然', 'ゼロ'];
@@ -523,7 +556,7 @@
     if (!draft || !draft.cards.length) { box.append(el('p', 'deck-stats-empty', 'カードを入れるとコスト分布・文明・種類を表示します。')); return; }
     const buckets = Array(11).fill(0), civCount = new Map(), typeCount = new Map();
     let sum = 0, known = 0, multi = 0, unknownCiv = 0;
-    for (const copy of draft.cards) {
+    for (const copy of C.zoneCopies(draft, 'main')) {
       const f = cardFacts(copy.cardKey);
       if (f.cost !== Number.MAX_SAFE_INTEGER) { buckets[Math.min(f.cost, 10)]++; sum += f.cost; known++; }
       if (!f.civs.length) unknownCiv++;
@@ -577,7 +610,7 @@
     placeCatalog();
     if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
   }
-  // On phones the デッキ tab also holds the card search, in a fold-out shelf above 採用候補,
+  // On phones the デッキ tab also holds the card search, in a fold-out shelf above 構築提案,
   // so cards can be dragged into the deck without switching tabs. The カードを探す tab still shows it full screen.
   const phoneQuery = window.matchMedia?.('(max-width: 768px)');
   function placeCatalog() {
@@ -628,10 +661,13 @@
     $('deck-search-more').hidden = filtered.length <= limit;
     if (!filtered.length) results.append(el('p', 'deck-search-empty', '一致するカードがありません。'));
     filtered.slice(0, limit).forEach(card => {
+      const face = typeof matchedFaceIndex === 'function' ? matchedFaceIndex(card, f.normalizedKeywords) : 0; // the side that matched
+      const faceName = (face && (card._faces[face] || {}).name) || C.title(card);
       const key = C.cardKey(card), item = el('div', 'deck-search-card'); item.dataset.cardKey = key;
-      const add = button('', 'deck-search-add', () => showCard(key), C.title(card) + 'の詳細を表示');
+      const add = button('', 'deck-search-add', () => showCard(key, face), faceName + 'の詳細を表示');
       makeDraggable(add, { kind: 'catalog', key });
-      add.append(image(card), el('span', 'deck-search-code', C.snapshot(card).product_code), el('span', 'deck-search-name', C.title(card)));
+      add.append(image(face ? { name: card.name, image_url: window.TCGCardFaces.faceImage(card, face) } : card, '', face ? card : null),
+        el('span', 'deck-search-code', C.snapshot(card).product_code), el('span', 'deck-search-name', faceName));
       // Steppers are shown only on narrow screens, where dragging between stacked panes is impractical.
       const steps = el('div', 'deck-search-steps');
       steps.append(button('−', 'deck-step-btn deck-step-minus', () => stepCard(key, -1), C.title(card) + 'を1枚減らす'),
@@ -644,7 +680,7 @@
   }
   function requestSearch() { limit = 60; clearTimeout(queryTimer); queryTimer = setTimeout(renderSearch, 160); }
   function setQuery(query) { $('deck-query').value = query; requestSearch(); }
-  function indexCatalog() { catalog = new Map(allCards.map(card => [C.cardKey(card), card])); if (draft) { renderSearch(); renderEditor(); } }
+  function indexCatalog() { catalog = new Map(allCards.map(card => [C.cardKey(card), card])); C.setTypeLookup(key => catalog.get(key)?.card_type); if (draft) { renderSearch(); renderEditor(); } else if (!$('deck-list-view').hidden) renderList(); }
   function init() {
     document.querySelectorAll('[data-tab="deck"]').forEach(b => b.addEventListener('click', () => switchView('deck')));
     civilizationIcons.forEach(([name, icon]) => {
@@ -691,29 +727,22 @@
       try { const on = C.toggleHero(draft, selected); renderEditor(); refreshQuantity(); feedback(C.title(resolved(selected)) + (on ? 'を主役に設定しました。' : 'を主役から外しました。')); }
       catch (e) { feedback(e.message, true); }
     });
-    $('deck-toggle-candidate').addEventListener('click', () => {
-      if (!draft || !selected) return;
-      const card = resolved(selected), on = C.toggleCandidate(draft, card);
-      renderEditor(); refreshQuantity(); feedback(C.title(card) + (on ? 'を採用候補に追加しました。' : 'を採用候補から外しました。'));
-    });
     ['collection', 'favorite'].forEach(kind => {
       $(`deck-${kind}-minus`).addEventListener('click', () => changeOwned(kind, -1));
       $(`deck-${kind}-plus`).addEventListener('click', () => changeOwned(kind, 1));
     });
-    $('deck-candidates-toggle').addEventListener('click', () => setCandidatesOpen($('deck-candidates-toggle').getAttribute('aria-expanded') !== 'true'));
-    const shelf = $('deck-candidates');
-    shelf.addEventListener('dragover', e => {
-      if (activeDrag?.kind === 'catalog') { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; shelf.classList.add('is-drag-over'); }
-    });
-    shelf.addEventListener('dragleave', e => { if (!shelf.contains(e.relatedTarget)) shelf.classList.remove('is-drag-over'); });
-    shelf.addEventListener('drop', e => {
-      e.preventDefault(); e.stopPropagation();
-      const data = dragData(e);
-      clearDrag(); addToCandidates(data);
+    $('deck-suggest-toggle').addEventListener('click', () => setSuggestOpen($('deck-suggest-toggle').getAttribute('aria-expanded') !== 'true'));
+    $('deck-notes-toggle').addEventListener('click', () => setNotesOpen($('deck-notes-toggle').getAttribute('aria-expanded') !== 'true'));
+    $('deck-concept').addEventListener('input', () => { if (!draft) return; C.setConcept(draft, $('deck-concept').value); updateSaveState(); });
+    try { unownedMode = localStorage.getItem(UNOWNED_KEY) === '1'; } catch (e) { /* off */ }
+    $('deck-unowned-toggle').setAttribute('aria-pressed', String(unownedMode));
+    $('deck-unowned-toggle').addEventListener('click', () => {
+      setUnownedMode(!unownedMode);
+      feedback(unownedMode ? '未所持カードモードをオンにしました。カードを追加すると、足りない枚数がほしいものに入ります。' : '未所持カードモードをオフにしました。');
     });
     const grid = $('deck-copies'), catalogPane = $('deck-catalog');
     grid.addEventListener('dragover', e => {
-      if (activeDrag?.kind === 'catalog' || activeDrag?.kind === 'candidate') { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; grid.classList.add('is-drag-over'); }
+      if (activeDrag?.kind === 'catalog') { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; grid.classList.add('is-drag-over'); }
     });
     grid.addEventListener('dragleave', e => { if (!grid.contains(e.relatedTarget)) grid.classList.remove('is-drag-over'); });
     grid.addEventListener('drop', e => {
@@ -803,7 +832,7 @@
   }
   function openStored(id) { const deck = (loadStore(), decks.find(d => d.id === id)); if (deck) { switchView('deck'); openEditor(deck); } return Boolean(deck); }
   window.TCGDeckUI = { beforeNavigation, openList, isEditing: () => Boolean(draft), setQuery, openDeck, createDeck, createDeckWith, renderList: () => { if (!draft && !$('deck-list-view').hidden) renderList(); },
-    current: () => (draft ? C.clone(draft) : null), isDirty, save, replaceStored, applyMerged, editDraft, setSuggestionCount, setCandidatesOpen, showCard: key => { if (draft) showCard(key); }, hasCard: key => catalog.has(key), openStored, feedback,
+    current: () => (draft ? C.clone(draft) : null), isDirty, save, replaceStored, applyMerged, editDraft, setSuggestionCount, setSuggestOpen, showCard: key => { if (draft) showCard(key); }, hasCard: key => catalog.has(key), openStored, feedback,
     stored: () => { try { return C.read(localStorage); } catch (e) { return []; } } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

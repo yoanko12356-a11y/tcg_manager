@@ -277,12 +277,8 @@ body.deck-mode .header-right { margin-left: auto; }
   .deck-cover-fan { margin-left: 4px; }
 }
 
-/* ===== Card dialog: candidate toggle and collection / wishlist steppers ===== */
+/* ===== Card dialog: collection / wishlist steppers ===== */
 .deck-dialog-controls { row-gap: 12px; }
-.deck-candidate-control { display: flex; align-items: center; flex-direction: column; gap: 3px; }
-#deck-toggle-candidate { width: 40px; height: 40px; padding: 0; border: 0; border-radius: 8px; background: #a8a8a8; color: #fff; font-size: 26px; line-height: 40px; }
-#deck-toggle-candidate[aria-pressed="true"] { background: #3f87a6; }
-.deck-candidate-control span { color: #777; font-size: 12px; white-space: nowrap; }
 .deck-owned-control { grid-column: 2; text-align: center; }
 #deck-collection-control { grid-column: 2; }
 .deck-owned-count { display: inline-block; width: 34px; height: 34px; border-radius: 50%; background: #999; color: #fff; font-size: 20px; font-weight: 600; line-height: 34px; text-align: center; font-variant-numeric: tabular-nums; }
@@ -294,25 +290,14 @@ body.deck-mode .header-right { margin-left: auto; }
 .deck-copy-open { position: relative; }
 .deck-hero-badge { position: absolute; top: -6px; left: -6px; width: 24px; height: 24px; border-radius: 50%; background: #ffd84d; color: #7a5600; font-size: 15px; line-height: 24px; text-align: center; box-shadow: 0 1px 3px #0005; pointer-events: none; }
 
-/* ===== Candidate shelf (採用候補) docked under the deck grid ===== */
+/* ===== Fold-out shelves under the deck grid (構築提案, カード検索, コンセプト) ===== */
 .deck-candidates { flex-shrink: 0; margin-top: 6px; border-top: 1px solid #d5d9de; background: #fff; }
-.deck-candidates.is-drag-over { outline: 3px dashed #3b82f6; outline-offset: -3px; background: #eff6ff; }
 .deck-candidates-toggle { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 6px 4px; font-size: 15px; font-weight: 700; color: #334155; text-align: left; }
-.deck-candidates-count { min-width: 22px; padding: 0 6px; border-radius: 10px; background: #e2e8f0; font-size: 12px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
 .deck-candidates-caret::after { content: '▲'; font-size: 11px; color: #64748b; }
 .deck-candidates.is-open .deck-candidates-caret::after { content: '▼'; }
-.deck-candidates-list { display: flex; gap: 12px; overflow-x: auto; padding: 4px 4px 10px; scrollbar-width: thin; }
-.deck-candidates-empty { margin: 4px 0 6px; color: #64748b; font-size: 13px; }
-.deck-candidate { flex: 0 0 76px; width: 76px; min-width: 0; }
-.deck-candidate-open { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: grab; text-align: center; color: #222; }
-.deck-candidate-open img { display: block; width: 100%; aspect-ratio: 63/88; object-fit: contain; border-radius: 4px; }
-.deck-candidate-badge { position: absolute; top: 4px; right: 4px; padding: 1px 5px; border-radius: 4px; background: #3f87a6; color: #fff; font-size: 11px; font-weight: 700; }
-.deck-candidate-name { display: block; margin-top: 3px; font-size: 11px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width:768px) {
   .deck-candidates { margin-top: 12px; }
-  .deck-candidate { flex-basis: 68px; width: 68px; }
 }
-.deck-fan-gap { display: none; }
 .deck-leave-dialog { margin: auto; width: min(90vw, 380px); border: 0; border-radius: 14px; padding: 20px 20px 18px; box-shadow: 0 20px 50px rgba(15, 23, 42, .3); color: #1f2937; }
 .deck-leave-dialog::backdrop { background: rgba(15, 23, 42, .45); }
 .deck-leave-dialog h2 { font-size: 1.05rem; margin-bottom: 6px; }
@@ -332,12 +317,12 @@ body.deck-mode .header-right { margin-left: auto; }
 .deck-filter-options .deck-sub-row select, .deck-filter-options .deck-sub-row input { margin-top: 0; }
 .deck-sub-remove { width: 28px; height: 28px; border: 0; background: none; color: #94a3b8; font-size: 15px; padding: 0; }
 
-/* ===== スマホ：デッキ画面の中のカード検索（採用候補の上） ===== */
+/* ===== スマホ：デッキ画面の中のカード検索（構築提案の上） ===== */
 .deck-search-shelf { display: none; }
 .deck-shelf-hint { margin-left: auto; font-size: 11px; font-weight: 400; color: #94a3b8; }
 .deck-touch-ghost { position: fixed; left: 0; top: 0; width: 68px; aspect-ratio: 63/88; object-fit: contain; z-index: 5000; pointer-events: none; opacity: .9; border-radius: 4px; box-shadow: 0 6px 18px #0005; }
 body.deck-touch-dragging { -webkit-user-select: none; user-select: none; }
-.deck-search-add, .deck-candidate-open, .deck-copy { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.deck-search-add, .deck-copy { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 @media (max-width:768px) {
   .deck-search-shelf { display: block; margin-top: 10px; border-top: 1px solid #d5d9de; background: #fff; }
   .deck-search-shelf .deck-candidates-caret { margin-left: 8px; }
@@ -395,3 +380,23 @@ body.deck-touch-dragging { -webkit-user-select: none; user-select: none; }
   .deck-list-toolbar h2 { font-size: 20px; white-space: nowrap; margin-right: auto; }
   .deck-list-toolbar button { white-space: nowrap; padding: 8px 10px; font-size: 13px; }
 }
+
+/* ===== コンセプト・採用理由 ===== */
+.deck-notes { flex-shrink: 0; border-bottom: 1px solid #e2e8f0; margin-bottom: 6px; }
+.deck-notes-body { display: flex; flex-direction: column; gap: 10px; padding: 2px 4px 10px; max-height: 38vh; overflow-y: auto; }
+#deck-concept, .deck-hero-note-text { width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 14px; line-height: 1.6; resize: vertical; background: #fff; color: #222; }
+#deck-concept:focus, .deck-hero-note-text:focus { outline: 2px solid #9dccdf; border-color: #3f87a6; }
+.deck-hero-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+.deck-hero-note { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 8px; align-items: start; }
+.deck-hero-note-card { border: 0; padding: 0; background: none; }
+.deck-hero-note-card img { display: block; width: 100%; aspect-ratio: 63/88; object-fit: contain; border-radius: 3px; }
+.deck-notes-empty { margin: 0; font-size: 13px; color: #64748b; }
+#deck-notes-toggle[aria-expanded="true"] .deck-candidates-caret::after { content: '▼'; }
+.deck-candidates-caret { margin-left: auto; }
+#deck-unowned-toggle[aria-pressed="true"] { background: #df4382; border-color: #df4382; color: #fff; }
+
+/* ===== アドバンスのゾーン ===== */
+.deck-zone-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; padding-top: 8px; border-top: 1px solid #d5d9de; font-size: 14px; font-weight: 700; color: #334155; }
+.deck-zone-count { font-weight: 600; color: #64748b; font-variant-numeric: tabular-nums; }
+@media (max-width: 768px) { .deck-notes-body { max-height: none; } }
+@media (min-width: 769px) { .deck-editor-toolbar { flex-wrap: wrap; } }

@@ -40,15 +40,23 @@
   }
   const isConflict = e => e && (e.code === '40001' || /deck_conflict/.test(String(e.hint || '')));
   const deckUrl = code => location.origin + location.pathname + '?deck=' + code;
-  const myName = () => (window.TCGAccount?.displayName(user) || '').slice(0, 30);
+  // The name others see is the one I chose in a group (the given groups first), or my friend profile's.
+  // The Google name is never sent: with neither of those, the deck shows 「名前なし」.
+  function myName(gids) {
+    const mine = g => (g.members || []).find(m => user && m.user_id === user.id && !m.left_at);
+    const groups = myGroups().filter(mine), prefer = gids || [];
+    const g = groups.find(x => prefer.includes(x.id)) || groups.find(x => x.kind !== 'dm') || groups[0];
+    return String((g && mine(g).display_name) || window.TCGFriends?.profileName?.() || '').slice(0, 30);
+  }
+  const namesFor = row => (row ? [...(row.group_ids || []), ...(row.my_group_ids || [])] : []);
   const myAvatar = () => window.TCGAccount?.avatarUrl(user) || null;
   const myGroups = () => (window.TCGGroups && window.TCGGroups.state().groups) || [];
   function readBase() { try { return JSON.parse(localStorage.getItem(BASE_KEY) || '{}') || {}; } catch (e) { return {}; } }
   function setBase(localId, version) { const b = readBase(); if (version == null) delete b[localId]; else b[localId] = version; try { localStorage.setItem(BASE_KEY, JSON.stringify(b)); } catch (e) { /* ignore */ } }
   function uuid() { return crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)); }
-  // What goes to the server: the deck without the personal 採用候補 list.
+  // What goes to the server: the deck without data that only concerns me.
   function sharable(deck) { const d = C().clone(deck); delete d.candidates; return d; }
-  // The local copy of a shared deck: the server's cards with my own id, 採用候補 and dates.
+  // The local copy of a shared deck: the server's cards with my own id and dates.
   function localFrom(row, local, id) {
     const data = row.data || {};
     const deck = { ...(local || {}), schemaVersion: 1, id, name: row.name, format: data.format || 'standard',
@@ -56,6 +64,9 @@
       sort: data.sort || 'cost-asc', coverCardKey: data.coverCardKey ?? null,
       createdAt: (local && local.createdAt) || row.updated_at, updatedAt: row.updated_at };
     if (Array.isArray(data.heroCardKeys)) deck.heroCardKeys = data.heroCardKeys; else delete deck.heroCardKeys;
+    // Before supabase/009 is run the server drops these two, so my own copy is kept.
+    if (typeof data.concept === 'string') deck.concept = data.concept; else if (!local || !local.concept) delete deck.concept;
+    if (data.heroNotes) deck.heroNotes = data.heroNotes; else if (!local || !local.heroNotes) delete deck.heroNotes;
     if (local && local.candidates) deck.candidates = local.candidates;
     if (!local || !local.candidates) delete deck.candidates;
     deck.sharedFrom = row.role === 'owner' ? undefined : { id: row.id, code: row.code, owner: row.owner_name };
@@ -72,6 +83,22 @@
     UI()?.renderList?.();
     const cur = UI()?.current();
     if (cur) { drawBar(cur); drawPanel(); }
+    fixNames();
+  }
+  // Decks shared before this version carry my Google name: replace it once my group names are known.
+  const fixed = new Set();
+  async function fixNames() {
+    if (!user || !myGroups().length) return;
+    for (const [localId, row] of shares) {
+      const want = row.role === 'owner' ? myName(row.group_ids) : '';
+      if (!want || row.owner_name === want || fixed.has(row.id)) continue;
+      fixed.add(row.id);
+      try {
+        const next = await rpc('share_deck', { my_deck_id: localId, deck_name: row.name, deck: row.data, vis: row.visibility, groups: row.group_ids,
+          accept: row.accept_suggestions, my_name: want, my_avatar: myAvatar() });
+        const now = shares.get(localId); if (now) shares.set(localId, { ...now, owner_name: next.owner_name });
+      } catch (e) { /* tried again on the next visit */ }
+    }
   }
 
   // ---------- keeping the shared copy in step ----------
@@ -101,7 +128,7 @@
     try {
       const change = C().changes(serverDeck(row), sharable(deck));
       const saved = await rpc('save_shared_deck', { sid: row.id, deck_name: deck.name, deck: sharable(deck), base_version: base,
-        change: hasChange(change) ? change : null, my_name: myName() });
+        change: hasChange(change) ? change : null, my_name: myName(namesFor(row)) });
       shares.set(deck.id, saved); setBase(deck.id, saved.version); openShare = saved; conflict = false;
     } catch (e) {
       if (isConflict(e)) { conflict = true; UI().feedback('ほかの人が先にこのデッキを更新しました。共有されているのは相手の内容のままです。「最新を読み込む」で相手の内容に切り替えられます。', true); }
@@ -141,8 +168,9 @@
   const isLive = row => Boolean(row && row.live_key && (row.role === 'editor' || (row.editor_ids || []).length));
   const serverDeck = row => ({ ...((row && row.data) || {}), name: row ? row.name : '' });
   const hasChange = ch => Boolean(ch && (ch.cards.length || ch.renamed != null));
-  // What matters for the shared copy (not my 採用候補, ids or dates).
-  const shape = d => JSON.stringify([d.name, d.sort, d.format, d.coverCardKey ?? null, d.heroCardKeys ?? null,
+  // What matters for the shared copy (not ids or dates).
+  const shape = d => JSON.stringify([d.name, d.sort, d.format, d.coverCardKey ?? null, d.heroCardKeys ?? null, d.concept || '',
+    Object.entries(d.heroNotes || {}).filter(e => e[1]).sort(),
     (d.cards || []).map(c => c.id + ':' + c.cardKey), (d.layout && d.layout.order) || []]);
   const openDeckFor = me => { const cur = UI()?.current(); return cur && cur.id === me.localId ? cur : null; };
 
@@ -170,7 +198,7 @@
       ch.subscribe(status => {
         if (live !== me) return;
         me.state = status === 'SUBSCRIBED' ? 'online' : 'offline';
-        if (status === 'SUBSCRIBED') { ch.track({ name: myName(), avatar: myAvatar() }).catch(() => {}); pull(); }
+        if (status === 'SUBSCRIBED') { ch.track({ name: myName(namesFor(row)) || 'メンバー', avatar: myAvatar() }).catch(() => {}); pull(); }
         drawBar(UI().current());
       });
     } catch (e) { me.state = 'offline'; drawBar(UI().current()); }
@@ -272,7 +300,7 @@
         const change = C().changes(me.synced, mine);
         try {
           const saved = await rpc('save_shared_deck', { sid: me.sid, deck_name: mine.name, deck: mine, base_version: me.version,
-            change: hasChange(change) ? change : null, my_name: myName() });
+            change: hasChange(change) ? change : null, my_name: myName(namesFor(shares.get(me.localId))) });
           me.synced = serverDeck(saved); me.version = saved.version; me.seen = Math.max(me.seen, saved.version);
           shares.set(me.localId, saved); openShare = saved; setBase(me.localId, saved.version);
           if (me.channel) me.channel.send({ type: 'broadcast', event: 'saved', payload: { version: saved.version } }).catch(() => {});
@@ -365,7 +393,7 @@
     const prev = shares.get(deck.id);
     const row = await rpc('share_deck', { my_deck_id: deck.id, deck_name: deck.name, deck: sharable(deck),
       vis: vis || (prev ? prev.visibility : 'private'), groups: groups || (prev ? prev.group_ids : []),
-      accept: accept ?? (prev ? prev.accept_suggestions : true), my_name: myName(), my_avatar: myAvatar() });
+      accept: accept ?? (prev ? prev.accept_suggestions : true), my_name: myName(groups || (prev ? prev.group_ids : [])), my_avatar: myAvatar() });
     shares.set(deck.id, row);
     if (!prev) setBase(deck.id, row.version);
     else if (readBase()[deck.id] == null) setBase(deck.id, row.version);
@@ -508,7 +536,7 @@
   }
 
   // ---------- 構築提案 panel in the editor ----------
-  // Build suggestions sit in the 採用候補 section (below the card search), after my own shortlist.
+  // Build suggestions have their own section below the card search, shown only for shared decks.
   const DONE_KEY = 'tcg_deck_suggest_show_done_v1';
   const showDone = () => { try { return localStorage.getItem(DONE_KEY) === '1'; } catch (e) { return false; } };
   let panelSeq = 0;
@@ -516,9 +544,9 @@
     const panel = $('deck-suggest-panel'); if (!panel) return;
     const seq = ++panelSeq;
     const deck = UI()?.current(); const row = deck && shares.get(deck.id);
-    if (!row || !user) { panel.hidden = true; panel.replaceChildren(); UI()?.setSuggestionCount?.(0); return; }
-    panel.hidden = false;
-    // One list with the shortlist (deck.js): open suggestions come first, past ones last behind a toggle.
+    if (!row || !user) { panel.hidden = true; panel.replaceChildren(); UI()?.setSuggestionCount?.(0, false); return; }
+    panel.hidden = false; UI()?.setSuggestionCount?.(0, true);
+    // Open suggestions come first, past ones last behind a toggle.
     // Whether suggestions are accepted is set in the deck list's ⋯ menu (公開範囲).
     const list = el('div', 'suggest-list');
     if (!panel.childElementCount) { list.append(el('p', 'share-note suggest-loading', '提案を読み込み中…')); panel.replaceChildren(list); }
@@ -529,8 +557,9 @@
     items = items || [];
     const canDecide = row.role === 'owner' || row.role === 'editor';
     const open = items.filter(s => s.status === 'open'), decided = items.filter(s => s.status !== 'open');
-    UI().setSuggestionCount?.(open.length);
-    list.replaceChildren();
+    UI().setSuggestionCount?.(open.length, true);
+    if (!items.length) list.replaceChildren(el('p', 'share-note', 'みんなからの構築提案がここに届きます。'));
+    if (items.length) list.replaceChildren();
     open.forEach(s => list.append(suggestionNode(s, canDecide)));
     // Past suggestions open and close by tapping their heading (remembered on this device).
     if (decided.length) {
@@ -545,7 +574,7 @@
     }
     panel.replaceChildren(list);
   }
-  // Card detail from a suggestion: in the editor the deck's own detail (adopt count, 採用候補,
+  // Card detail from a suggestion: in the editor the deck's own detail (adopt count,
   // collection / wanted list); elsewhere the regular card detail.
   function openSuggestedCard(item) {
     const ui = UI();
@@ -643,7 +672,7 @@
       box = el('div', 'deck-view'); box.id = 'deck-share-view'; box.hidden = true;
       box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
       document.body.append(box);
-      document.addEventListener('keydown', e => { if (e.key === 'Escape' && !box.hidden && !document.querySelector('dialog[open]')) closeView(); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && !box.hidden && !document.querySelector('dialog[open], #card-modal.active, #image-zoom-modal.active')) closeView(); });
     }
     return box;
   }
@@ -668,6 +697,13 @@
     }
     drawView(row);
   }
+  // 「40枚＋超次元8枚」. Old rows and lists without the deck itself fall back to the stored total.
+  const deckOf = row => ({ cards: (row.data || {}).cards || [], cardSnapshots: (row.data || {}).cardSnapshots || {}, layout: (row.data || {}).layout || { order: [], positions: {} },
+    sort: (row.data || {}).sort || 'cost-asc', heroCardKeys: (row.data || {}).heroCardKeys, coverCardKey: (row.data || {}).coverCardKey, concept: (row.data || {}).concept, heroNotes: (row.data || {}).heroNotes });
+  function countText(row) {
+    if (!row.data) return `${row.card_count}枚`;
+    return C().zones(deckOf(row)).map(z => (z.id === 'main' ? '' : z.label.replace('ゾーン', '')) + z.count + '枚').join('＋');
+  }
   function drawView(row) {
     const box = overlay(); box.replaceChildren();
     box.setAttribute('aria-label', row.name);
@@ -677,7 +713,7 @@
     title.append(el('h2', '', row.name));
     const by = el('span', 'deck-view-owner');
     if (row.owner_avatar) { const img = el('img'); img.src = row.owner_avatar; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.addEventListener('error', () => img.remove(), { once: true }); by.append(img); }
-    by.append(el('span', '', `${row.owner_name || '名前なし'}さんのデッキ・${row.card_count}枚`));
+    by.append(el('span', '', `${row.owner_name || '名前なし'}さんのデッキ・${countText(row)}`));
     title.append(by); head.append(title);
     const actions = el('div', 'deck-view-actions');
     if (row.role === 'owner' || row.role === 'editor') actions.append(btn('編集する', 'share-primary', () => editShared(row)));
@@ -685,18 +721,35 @@
     if (row.accept_suggestions && row.role !== 'owner') actions.append(btn('構築提案する', 'share-primary', () => (user ? openSuggest(row) : window.TCGAccount?.open())));
     actions.append(btn('リンクをコピー', 'share-secondary', e => copy(deckUrl(row.code), e.currentTarget)));
     const grid = el('div', 'deck-view-grid');
-    const data = row.data || {};
-    const deck = { cards: data.cards || [], cardSnapshots: data.cardSnapshots || {}, layout: data.layout || { order: [], positions: {} }, sort: data.sort || 'cost-asc' };
-    C().orderedCopies(deck).forEach(copy => {
+    const deck = deckOf(row), zones = C().zones(deck), heroes = C().heroes(deck).filter(k => deck.cardSnapshots[k]);
+    const about = el('section', 'deck-view-about');
+    if (C().concept(deck).trim()) about.append(el('h3', '', 'コンセプト'), el('p', 'deck-view-concept', C().concept(deck)));
+    const withNotes = heroes.filter(k => C().heroNote(deck, k).trim());
+    if (withNotes.length) {
+      about.append(el('h3', '', '主役カードの採用理由'));
+      withNotes.forEach(k => {
+        const snap = deck.cardSnapshots[k], line = el('div', 'deck-view-note');
+        const open = btn('', 'deck-view-card', () => showCard(k, snap), `${C().title(snap)}の詳細`);
+        const img = el('img'); img.alt = ''; if (snap.image_url) img.src = snap.image_url; open.append(img);
+        const text = el('div'); text.append(el('strong', '', C().title(snap)), el('p', '', C().heroNote(deck, k)));
+        line.append(open, text); about.append(line);
+      });
+    }
+    about.hidden = !about.childElementCount;
+    const ordered = C().orderedCopies(deck);
+    zones.forEach(zone => {
+      if (zones.length > 1) grid.append(el('p', 'deck-zone-head', `${zone.label} ${zone.count}枚`));
+      ordered.filter(copy => C().zoneOf(deck, copy.cardKey) === zone.id).forEach(copy => {
       const snap = deck.cardSnapshots[copy.cardKey] || {};
-      const b = btn('', 'deck-view-card', () => showCard(copy.cardKey, snap), C().title(snap));
+      const b = btn('', 'deck-view-card', () => showCard(copy.cardKey, snap), C().title(snap) + 'の詳細');
       const img = el('img'); img.alt = ''; img.loading = 'lazy'; if (snap.image_url) img.src = snap.image_url;
       img.addEventListener('error', () => img.removeAttribute('src'), { once: true });
       b.append(img); grid.append(b);
+      });
     });
     if (!deck.cards.length) grid.append(el('p', 'share-note', 'カードがまだありません。'));
     const mineBox = el('section', 'deck-view-mine');
-    box.append(head, actions, grid, mineBox);
+    box.append(head, actions, about, grid, mineBox);
     if (user && row.accept_suggestions && row.role === 'viewer') drawMySuggestions(row, mineBox);
   }
   async function drawMySuggestions(row, box) {
@@ -778,7 +831,7 @@
       send.disabled = true; msg('送っています…');
       try {
         const pack = m => [...m.values()].map(v => (v.info ? { key: v.info.key, count: v.count, name: v.info.name, code: v.info.code, image: v.info.image } : v));
-        await rpc('suggest_cards', { deck_code: row.code, out_cards: pack(outs), in_cards: pack(ins), why: reason.value, my_name: myName() });
+        await rpc('suggest_cards', { deck_code: row.code, out_cards: pack(outs), in_cards: pack(ins), why: reason.value, my_name: myName(namesFor(row)) });
         d.close(); const mineBox = document.querySelector('#deck-share-view .deck-view-mine'); if (mineBox) drawMySuggestions(row, mineBox);
       } catch (e) { msg(friendly(e), true); send.disabled = false; }
     });
@@ -797,7 +850,7 @@
     if (!p) { p = rpc('get_shared_deck', { deck_code: code }); previews.set(code, p); p.catch(() => previews.delete(code)); }
     p.then(row => {
       if (row.cover_image) img.src = row.cover_image; else img.remove();
-      text.replaceChildren(el('strong', '', row.name), el('small', '', `${row.owner_name || ''}さん・${row.card_count}枚`));
+      text.replaceChildren(el('strong', '', row.name), el('small', '', `${row.owner_name || '名前なし'}さん・${countText(row)}`));
     }, () => { img.remove(); text.replaceChildren(el('strong', '', 'デッキ'), el('small', '', '見られないデッキです')); });
     return b;
   }
@@ -867,7 +920,7 @@
   });
   document.addEventListener('tcg:deck-opened', e => onOpened(e.detail.deck));
   document.addEventListener('tcg:deck-saved', e => onSaved(e.detail.deck));
-  document.addEventListener('tcg:groups', () => { const cur = UI()?.current(); if (cur) drawBar(cur); });
+  document.addEventListener('tcg:groups', () => { const cur = UI()?.current(); if (cur) drawBar(cur); fixNames(); });
   function start() {
     $('deck-public-open')?.addEventListener('click', openPublic);
     const code = new URLSearchParams(location.search).get('deck');

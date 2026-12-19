@@ -49,21 +49,45 @@ test('a deck saved before heroes existed reads its single cover as the hero and 
   assert.deepEqual(C.heroes(C.read(s)[0]), ['url:u:b', 'url:u:a']);
 });
 
-test('candidates are independent of adoption and keep their own snapshot', () => {
-  const d = C.create();
-  assert.equal(C.toggleCandidate(d, b), true);
-  assert.equal(C.isCandidate(d, 'url:u:b'), true);
-  assert.equal(C.count(d, 'url:u:b'), 0);
-  assert.equal(d.candidates[0].snapshot.name, b.name);
-  C.add(d, b); C.setQuantity(d, b, 0);
-  assert.equal(C.isCandidate(d, 'url:u:b'), true, 'removing adopted copies does not drop the candidate');
-  C.validate(d);
-  assert.equal(C.toggleCandidate(d, b), false);
-  assert.deepEqual(C.candidates(d), []);
+test('a deck saved with the removed shortlist still loads and keeps its data', () => {
+  const s = memory(), d = C.create(); C.add(d, a);
+  d.candidates = [{ cardKey: 'url:u:b', snapshot: C.snapshot(b), addedAt: 'x' }];
+  C.write(s, [d]);
+  assert.equal(C.read(s)[0].candidates.length, 1);
 });
 
-test('broken hero or candidate data is rejected instead of being overwritten', () => {
-  const base = () => { const d = C.create(); C.add(d, a); C.toggleHero(d, 'url:u:a'); C.toggleCandidate(d, b); return d; };
+test('concept and hero notes: saved, limited, merged, and dropped with the card', () => {
+  const d = C.create(); C.add(d, a); C.add(d, b); C.toggleHero(d, 'url:u:a');
+  C.setConcept(d, 'x'.repeat(3000)); C.setHeroNote(d, 'url:u:a', '理由');
+  assert.equal(C.concept(d).length, C.CONCEPT_MAX); C.validate(d);
+  const mine = C.clone(d), theirs = C.clone(d);
+  C.setConcept(mine, '自分の変更'); C.setHeroNote(theirs, 'url:u:a', '相手の変更');
+  const m = C.merge(d, mine, theirs);
+  assert.equal(C.concept(m), '自分の変更'); assert.equal(C.heroNote(m, 'url:u:a'), '相手の変更');
+  C.setQuantity(d, a, 0); assert.equal(C.heroNote(d, 'url:u:a'), '');
+  assert.throws(() => C.validate({ ...d, heroNotes: { k: 1 } }));
+});
+
+test('zones: 超次元 and 超GR are counted apart from the 40 cards, with their own limits', () => {
+  const d = C.create(), card = (n, type) => ({ id: n, name: `${type}${n}(X ${n})`, card_type: [type] });
+  for (let i = 0; i < 40; i++) C.add(d, card(i, 'クリーチャー'));
+  C.add(d, card(50, 'ドラグハート・ウエポン')); C.add(d, card(51, 'サイキック・クリーチャー')); C.add(d, card(52, '禁断の鼓動'));
+  assert.equal(C.status(d).isForty, true);
+  assert.deepEqual(C.zones(d).map(z => [z.id, z.count]), [['main', 40], ['hyper', 2], ['start', 1]]);
+  assert.deepEqual(C.ruleIssues(d), []);
+  for (let i = 0; i < 3; i++) C.add(d, card(60, 'GRクリーチャー'));
+  assert.equal(C.ruleIssues(d).length, 2, 'GR needs exactly 12 and at most 2 of a name');
+  for (let i = 0; i < 7; i++) C.add(d, card(70 + i, 'サイキック・クリーチャー'));
+  assert.match(C.ruleIssues(d).join(), /超次元ゾーンが1枚超過/);
+  // decks saved before zones: the card list decides
+  const old = C.clone(d); Object.values(old.cardSnapshots).forEach(s => delete s.zone);
+  assert.equal(C.zones(old).length, 1);
+  C.setTypeLookup(key => (key === 'id:51' ? ['サイキック・クリーチャー'] : ['クリーチャー']));
+  assert.equal(C.zoneOf(old, 'id:51'), 'hyper'); C.setTypeLookup(null);
+});
+
+test('broken hero or old shortlist data is rejected instead of being overwritten', () => {
+  const base = () => { const d = C.create(); C.add(d, a); C.toggleHero(d, 'url:u:a'); d.candidates = [{ cardKey: 'url:u:b', snapshot: C.snapshot(b) }]; return d; };
   for (const alter of [
     d => { d.heroCardKeys = ['url:u:b']; },
     d => { d.heroCardKeys = ['url:u:a', 'url:u:a']; },
