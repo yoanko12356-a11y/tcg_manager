@@ -135,6 +135,7 @@
       const row = el('button', 'home-group'); row.type = 'button';
       row.addEventListener('click', () => G.open(g.id));
       const n = unread(g.id), m = last(g.id), active = g.members.filter(x => !x.left_at).length;
+      if (G.icon) row.append(G.icon(g, 'home-group-icon'));
       const text = el('span', 'home-group-text');
       const head = el('span', 'home-group-head');
       head.append(el('strong', 'home-group-name', g.name));

@@ -35,6 +35,28 @@
     }
     return initial(name);
   }
+  // The group's own icon, or its first letter on a colored square.
+  function groupIcon(g, cls) {
+    const box = el('span', 'group-icon' + (cls ? ' ' + cls : ''));
+    const letter = () => { box.replaceChildren(); box.classList.add('is-letter'); box.textContent = String(g.name || '?').trim().charAt(0) || '?'; };
+    if (g.icon_url) {
+      const img = el('img'); img.src = g.icon_url; img.alt = ''; img.addEventListener('error', letter, { once: true });
+      box.append(img);
+    } else letter();
+    return box;
+  }
+  async function changeGroupIcon(g, remove) {
+    try {
+      let url = null;
+      if (!remove) {
+        const blob = await window.TCGIcons.pick(); if (!blob) return;
+        url = await window.TCGIcons.upload('groups/' + g.id, blob);
+      } else if (!window.confirm('グループのアイコンを外しますか？')) return;
+      await rpc('set_group_icon', { gid: g.id, url });
+      if (g.icon_url && g.icon_url !== url) window.TCGIcons.remove(g.icon_url);
+      await load();
+    } catch (e) { window.alert(friendly(e)); }
+  }
   function initial(name) { return el('span', 'group-avatar group-avatar-initial', String(name || '?').trim().charAt(0) || '?'); }
   function cleanCode(code) { return String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
   function prettyCode(code) { const c = cleanCode(code); return c.length === 8 ? c.slice(0, 4) + '-' + c.slice(4) : c; }
@@ -61,9 +83,10 @@
     loading = true; loadError = ''; render();
     try {
       const client = await sb();
-      const { data, error } = await client.from('groups')
-        .select('id,name,invite_code,owner_id,created_at,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at)')
-        .order('created_at', { ascending: false });
+      const cols = 'id,name,invite_code,owner_id,created_at,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at)';
+      let { data, error } = await client.from('groups').select(cols.replace('created_at,', 'created_at,icon_url,')).order('created_at', { ascending: false });
+      // Before supabase/004_icons.sql is run there is no icon column; load the rest as before.
+      if (error && /icon_url|42703|PGRST204/.test(String(error.message) + error.code)) ({ data, error } = await client.from('groups').select(cols).order('created_at', { ascending: false }));
       if (error) throw error;
       groups = (data || []).map(g => ({ ...g, members: (g.group_members || []).sort((a, b) => (a.role === 'owner' ? -1 : b.role === 'owner' ? 1 : String(a.joined_at).localeCompare(String(b.joined_at)))) }));
       if (currentId && !groups.some(g => g.id === currentId)) currentId = null;
@@ -124,7 +147,8 @@
       active.slice(0, 4).forEach(m => faces.append(avatar(m.avatar_url, m.display_name)));
       const text = el('div', 'group-card-text');
       text.append(el('strong', 'group-card-name', g.name), el('span', 'group-card-meta', `メンバー ${active.length}人` + (isOwner(g) ? '・作成者' : '')));
-      card.append(faces, text);
+      text.append(faces);
+      card.append(groupIcon(g, 'group-card-icon'), text);
       grid.append(card);
     }
     wrap.append(grid);
@@ -143,7 +167,7 @@
     const menuBtn = btn('', 'group-menu-btn', () => setMenu(true));
     menuBtn.setAttribute('aria-label', 'メンバー・招待・設定を開く'); menuBtn.setAttribute('aria-expanded', String(menuOpen)); menuBtn.setAttribute('aria-controls', 'group-drawer');
     menuBtn.append(el('span', 'group-menu-icon'));
-    head.append(back, title, menuBtn);
+    head.append(back, groupIcon(g, 'group-head-icon'), title, menuBtn);
     wrap.append(head);
     wrap.classList.add('group-page-chat');
     if (loadError) wrap.append(el('p', 'group-error', loadError));
@@ -157,8 +181,15 @@
     const drawer = el('aside', 'group-drawer'); drawer.id = 'group-drawer'; drawer.setAttribute('aria-label', 'メンバー・招待・設定');
     const dhead = el('div', 'group-drawer-head');
     const dtitle = el('div', 'group-drawer-title');
-    dtitle.append(el('strong', '', g.name));
-    if (can(g, 'rename')) dtitle.append(btn('グループ名を変更', 'group-link', () => openRename(g)));
+    const dname = el('div', 'group-drawer-name');
+    dname.append(groupIcon(g, 'group-drawer-icon'), el('strong', '', g.name));
+    dtitle.append(dname);
+    if (can(g, 'rename')) {
+      const edits = el('div', 'group-drawer-edits');
+      edits.append(btn('グループ名を変更', 'group-link', () => openRename(g)), btn('アイコンを変更', 'group-link', () => changeGroupIcon(g)));
+      if (g.icon_url) edits.append(btn('アイコンを外す', 'group-link', () => changeGroupIcon(g, true)));
+      dtitle.append(edits);
+    }
     const closeBtn = btn('×', 'group-drawer-close', () => setMenu(false)); closeBtn.setAttribute('aria-label', 'メニューを閉じる');
     dhead.append(dtitle, closeBtn);
     const side = el('div', 'group-drawer-body');
@@ -428,5 +459,5 @@
     if (typeof switchView === 'function') switchView('group');
     if (groups.some(g => g.id === id)) { currentId = id; menuOpen = false; render(); window.scrollTo(0, 0); }
   }
-  window.TCGGroups = { reload: load, render, open: openGroup, state: () => ({ user, authKnown, loading, loadError, groups }), create: () => { if (typeof switchView === 'function') switchView('group'); if (user) openCreate(); } };
+  window.TCGGroups = { icon: groupIcon, reload: load, render, open: openGroup, state: () => ({ user, authKnown, loading, loadError, groups }), create: () => { if (typeof switchView === 'function') switchView('group'); if (user) openCreate(); } };
 })();
