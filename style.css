@@ -1807,6 +1807,8 @@ body.prices-off .card-price-info { display: none; }
 .account-links { display: flex; gap: 16px; justify-content: center; margin-top: 10px; font-size: .8rem; }
 .account-links a { color: #64748b; }
 .account-sync { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; background: #f8fafc; }
+.account-push { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; background: #f8fafc; }
+.account-push .account-sync-state.is-error { color: #b91c1c; }
 .account-sync strong { font-size: .92rem; }
 .account-sync-state { font-size: .86rem; color: #1d6f91; margin: 2px 0 6px; }
 .account-sync-state.is-error { color: #b42318; }
@@ -2295,3 +2297,12 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
 .suggest-item.is-declined .suggest-status { color: #64748b; font-weight: 700; }
 .suggest-list { flex-wrap: wrap; align-items: flex-start; }
 .suggest-list > .share-note, .suggest-list > .suggest-done-head { flex: 0 0 100%; }
+/* Long previews (links) must never widen the page: grid items shrink, text gets "…". */
+.home-group-list { grid-template-columns: minmax(0, 1fr); }
+.home-group { min-width: 0; overflow: hidden; }
+.home-group-meta, .home-group-name { overflow-wrap: anywhere; }
+.suggest-list > .suggest-done-toggle { flex: 0 0 100%; display: flex; align-items: center; gap: 6px; margin-top: 10px; padding: 8px 2px; border: 0; background: none;
+  font: inherit; font-size: 13px; font-weight: 700; color: #475569; text-align: left; cursor: pointer; }
+.suggest-done-toggle::after { content: '▸'; font-size: 12px; color: #64748b; }
+.suggest-done-toggle.is-open::after { content: '▾'; }
+.suggest-done-toggle:hover { color: #1e293b; }
