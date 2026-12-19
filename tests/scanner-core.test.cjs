@@ -33,3 +33,13 @@ test('scanner: real card list builds and finds a known card', () => {
   for (const c of sample) { const r = S.match(big, S.codeOf(c.name).replace(/^(DM)(\d+)(RP|EX|BD|SD)/, '$1$2-$3')); if (r.cards.length === 1 && r.cards[0].name === c.name) ok++; }
   assert.ok(ok >= 190, `matched ${ok}/200`);
 });
+test('scanner: newer cards print the set without DM and the rarity in between (26RP2 U 35/77)', () => {
+  const i2 = S.buildIndex([{ name: '極智秘伝ローゼス・チューン(DM26RP2 35/77)' }, { name: 'スコール＝シャコル(DM25RP2 35/77)' }, { name: '別(DM26RP2 5/77)' }]);
+  const want = ['極智秘伝ローゼス・チューン(DM26RP2 35/77)'];
+  // readings taken from a real phone photo of the card
+  for (const text of ['26RP2 U 35/77', '-- - 26RP235/77\n', 'N\nT 26RP2D35/77 041\n', 'AT\n\n26RP235/77\n', '26RP2 UC 35/77 W'])
+    assert.deepEqual(names(S.match(i2, text)), want, text);
+  assert.deepEqual(names(S.match(i2, '25RP2 U 35/77')), ['スコール＝シャコル(DM25RP2 35/77)']);
+  assert.equal(S.match(i2, '26RP2 123 35/77').cards.length, 0); // digits between are not a rarity
+  assert.equal(S.match(i2, '35/77').cards.length, 0);
+});

@@ -1999,7 +1999,11 @@ body.prices-off .card-price-info { display: none; }
 .home-group:hover { border-color: #9dccdf; }
 .home-group-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .home-group-name { font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-group-meta { font-size: .75rem; color: #64748b; }
+.home-group-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.home-group-head .home-group-name { flex: 1; min-width: 0; }
+.home-group-time { flex: none; font-size: .72rem; color: #94a3b8; }
+.home-group-meta { font-size: .8rem; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-group-meta.is-unread { color: #1e293b; font-weight: 600; }
 .home-group .group-unread { margin-left: 0; }
 .home-group-go { color: #94a3b8; font-size: 1.2rem; }
 .home-group-action { justify-self: start; border: 0; border-radius: 10px; background: #3f87a6; color: #fff; font: inherit; font-weight: 700; padding: 9px 16px; cursor: pointer; }
@@ -2047,6 +2051,8 @@ body.scan-open { overflow: hidden; }
 .scan-overlay[hidden] { display: none; }
 .scan-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .scan-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; background: linear-gradient(#000a, #0000); }
+.scan-zoom { margin-left: auto; margin-right: 10px; border: 1px solid #fff8; background: #0006; color: #fff; height: 36px; padding: 0 14px; border-radius: 18px; font-size: 14px; cursor: pointer; }
+.scan-zoom[hidden] { display: none; }
 .scan-close { border: 0; background: #0006; color: #fff; width: 40px; height: 40px; border-radius: 50%; font-size: 26px; line-height: 40px; cursor: pointer; }
 .scan-frame { position: absolute; left: 50%; top: 40%; width: min(78vw, 520px); height: min(18vw, 120px); transform: translate(-50%, -50%); border: 3px solid #9dccdf; border-radius: 10px; box-shadow: 0 0 0 100vmax #0007; }
 .scan-help { position: absolute; left: 50%; top: calc(40% + min(9vw, 60px) + 14px); transform: translateX(-50%); width: min(86vw, 540px); margin: 0; font-size: .82rem; line-height: 1.5; text-align: center; text-shadow: 0 1px 3px #000; }
