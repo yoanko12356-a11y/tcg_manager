@@ -409,12 +409,15 @@
   <!-- グループ画面ビュー（準備中） -->
   <!-- ========================== -->
   <main class="main-container" id="group-view">
-    <section class="group-placeholder">
-      <img src="images/nav-group.svg" alt="" class="group-placeholder-icon">
-      <h2>グループ</h2>
-      <p>仲間とデッキを相談したり、チャットできる場所を準備中です。</p>
-    </section>
+    <div id="group-root" aria-live="polite">
+      <section class="group-placeholder">
+        <img src="images/nav-group.svg" alt="" class="group-placeholder-icon">
+        <h2>グループ</h2>
+        <p>読み込み中…</p>
+      </section>
+    </div>
   </main>
+  <dialog id="group-dialog" class="group-dialog" aria-labelledby="group-dialog-title"></dialog>
 
   <!-- スマホ用 共通ボトムナビ -->
   <nav class="app-bottom-nav" aria-label="メインナビゲーション">
@@ -783,6 +786,7 @@
   <script src="sync.js"></script>
   <script src="deck.js"></script>
   <script src="home.js"></script>
+  <script src="groups.js"></script>
   <script src="account.js"></script>
 </body>
 </html>
