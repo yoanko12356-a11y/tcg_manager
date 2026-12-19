@@ -52,8 +52,8 @@
       </div>
 
       <!-- ユーザーアイコン -->
-      <button class="user-btn">
-        <img src="images/icon-user.svg" alt="ユーザー" class="user-icon">
+      <button class="user-btn" type="button" aria-label="アカウント・ログイン" aria-haspopup="dialog">
+        <img src="images/icon-user.svg" alt="" class="user-icon">
       </button>
     </div>
   </header>
@@ -764,6 +764,12 @@
     </div>
   </dialog>
 
+  <!-- アカウント（ログイン・ログアウト） -->
+  <dialog id="account-dialog" class="account-dialog" aria-labelledby="account-title">
+    <div class="account-head"><h2 id="account-title">アカウント</h2><button type="button" id="account-close" class="account-close" aria-label="閉じる">×</button></div>
+    <div id="account-body"></div>
+  </dialog>
+
   <script src="supabase-config.js"></script>
   <script src="cloud.js"></script>
   <script src="card-faces.js"></script>
@@ -771,5 +777,6 @@
   <script src="deck-core.js"></script>
   <script src="deck.js"></script>
   <script src="home.js"></script>
+  <script src="account.js"></script>
 </body>
 </html>

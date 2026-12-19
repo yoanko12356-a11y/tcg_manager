@@ -21,7 +21,7 @@
     if (!config || !config.url || !config.publishableKey) return Promise.reject(new Error('クラウドの接続設定がありません。'));
     if (!clientPromise) {
       clientPromise = loadLibrary(config.libraryUrl).then(() => window.supabase.createClient(config.url, config.publishableKey, {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'tcg_auth_v1' }
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce', storageKey: 'tcg_auth_v1' }
       }));
       clientPromise.catch(() => { clientPromise = null; });
     }
@@ -39,5 +39,36 @@
     }
   }
 
-  window.TCGCloud = { client, ping };
+  // ---- Login ----
+  // The page URL without query/hash, so Google sends the user back to the same page.
+  function returnUrl() { return location.origin + location.pathname; }
+
+  async function signInWithGoogle() {
+    const sb = await client();
+    const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: returnUrl() } });
+    if (error) throw error;
+  }
+  async function signOut() {
+    const sb = await client();
+    const { error } = await sb.auth.signOut();
+    if (error) throw error;
+  }
+  async function currentUser() {
+    const sb = await client();
+    const { data } = await sb.auth.getSession();
+    return data.session ? data.session.user : null;
+  }
+  async function onAuthChange(callback) {
+    const sb = await client();
+    sb.auth.onAuthStateChange((_event, session) => callback(session ? session.user : null));
+  }
+  // True when this browser has a saved login or is coming back from Google.
+  // Used to avoid loading supabase-js for people who never log in.
+  function hasAuthHint() {
+    try { if (localStorage.getItem('tcg_auth_v1')) return true; } catch (e) { /* storage blocked */ }
+    const q = new URLSearchParams(location.search), h = location.hash;
+    return q.has('code') || q.has('error_description') || /access_token|error_description/.test(h);
+  }
+
+  window.TCGCloud = { client, ping, signInWithGoogle, signOut, currentUser, onAuthChange, hasAuthHint };
 })();
