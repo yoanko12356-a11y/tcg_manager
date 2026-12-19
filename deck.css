@@ -115,13 +115,11 @@ body.deck-editing .header-center { max-width: 350px; }
 @media (prefers-reduced-motion: reduce) { body.deck-mode *, #deck-card-dialog * { transition: none !important; } }
 
 /* Reference layout: unobstructed cards, eight adopted columns and three search columns. */
-body.deck-mode .app-header { height: 68px; padding: 8px 16px; }
-body.deck-mode .app-title { font-family: Impact, 'Arial Black', sans-serif; font-size: 30px; letter-spacing: .2px; }
 body.deck-mode .header-center { flex: 0 1 340px; max-width: 340px; margin: 0 16px 0 32px; }
 body.deck-mode .search-box { border-radius: 9px; }
 body.deck-mode .header-right { margin-left: auto; }
 /* Same light blue as the active deck icon, with dark ink for legibility (about 8:1). */
-.deck-header-save { font-size: 19px; font-weight: 700; padding: 5px 14px; color: #0f3443; background: #9dccdf; box-shadow: inset 0 -2px 0 #0f344322; transition: background .15s; }
+.deck-header-save { font-size: 19px; font-weight: 700; padding: 5px 14px; color: #0f3443; background: #9dccdf; box-shadow: none; transition: background .15s; }
 .deck-header-save:hover { background: #b6dceb; }
 .deck-header-save:active { background: #86bed4; }
 #deck-editor-view { height: calc(100dvh - 68px); }
@@ -203,14 +201,13 @@ body.deck-mode .header-right { margin-left: auto; }
 #deck-dialog-text { min-height: 270px; max-height: 40vh; overflow-y: auto; border: 1px solid #999; border-top: 0; padding: 4px 8px; font-size: 15px; line-height: 1.8; }
 @media (max-width:1100px) and (min-width:769px) {
   body.deck-mode .header-center { margin-left: 16px; flex-basis: 230px; }
-  body.deck-mode .app-title { font-size: 24px; }.deck-header-save { font-size: 16px; }
+  .deck-header-save { font-size: 16px; }
   .deck-name-label { max-width: 190px; }.deck-sort-label { font-size: 12px; }.deck-sort-label select { max-width: 115px; }
   .deck-editor-toolbar { gap: 7px; }#deck-name,#deck-count { font-size: 14px; }.deck-copies { gap: 7px; }
   .deck-catalog { padding-right: 10px; }.deck-search-results { gap: 12px; }.deck-search-code,.deck-search-name { font-size: 11px; }
   .deck-card-dialog { width: 73vw; }.deck-dialog-layout { gap: 16px; }
 }
 @media (max-width:768px) {
-  body.deck-mode .app-header { height: auto; padding: 8px 14px; }body.deck-mode .app-title { font-size: 23px; }
   body.deck-mode .header-right { margin-left: 0; }.deck-header-save { font-size: 14px; }
   #deck-editor-view { height: auto; }.deck-workspace { height: auto; grid-template-columns: minmax(0,1fr); }
   .deck-adopted { height: auto; padding: 8px 12px 16px; }.deck-editor-toolbar { flex-wrap: wrap; gap: 8px; }.deck-name-label { max-width: none; }#deck-name,#deck-count { font-size: 15px; }.deck-sort-label { font-size: 13px; }
@@ -314,3 +311,13 @@ body.deck-mode .header-right { margin-left: auto; }
   .deck-candidates { margin-top: 12px; }
   .deck-candidate { flex-basis: 68px; width: 68px; }
 }
+.deck-fan-gap { display: none; }
+.deck-leave-dialog { margin: auto; width: min(90vw, 380px); border: 0; border-radius: 14px; padding: 20px 20px 18px; box-shadow: 0 20px 50px rgba(15, 23, 42, .3); color: #1f2937; }
+.deck-leave-dialog::backdrop { background: rgba(15, 23, 42, .45); }
+.deck-leave-dialog h2 { font-size: 1.05rem; margin-bottom: 6px; }
+.deck-leave-dialog p { font-size: .9rem; color: #475569; margin-bottom: 16px; }
+.deck-leave-actions { display: flex; flex-direction: column; gap: 8px; }
+.deck-leave-actions button { padding: 10px 14px; border-radius: 10px; font-weight: 700; font-size: .92rem; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; color: #334155; }
+.deck-leave-actions .deck-leave-save { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+.deck-leave-actions .deck-leave-discard { color: #b42318; }
+.deck-leave-actions button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }

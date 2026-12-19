@@ -74,8 +74,13 @@ function faceMatchesNumberRange(face, powerMin, powerMax, costMin, costMax) {
 
 async function loadCards() {
   try {
-    const response = await fetch('./all_cards.json');
+    // Readings (読み仮名) collected from デュエル・マスターズ Wiki; optional, search works without them.
+    const [response, readingData] = await Promise.all([
+      fetch('./all_cards.json'),
+      fetch('./data/readings.json').then(r => (r.ok ? r.json() : null)).catch(() => null)
+    ]);
     const rawCards = await response.json();
+    const readingMap = (readingData && readingData.readings) || {};
     
     // ★事前に各カードに正規化済みプロパティ（インデックス）を付与して高速化する！
     allCards = rawCards.map(card => {
@@ -83,13 +88,15 @@ async function loadCards() {
       let civList = faces.flatMap(face => face.civilizations.flatMap(c => String(c).split('/')));
       civList = [...new Set(civList)];
 
+      const reading = card.ruby || card.card_ruby || readingMap[String(card.name || '').split(/[(（]/)[0].trim()] || '';
       return {
         ...card,
+        ruby: reading,
         _nameNorm: normalizeQuery(card.name || ""),
         _codeNorm: normalizeQuery(card.product_code || ""),
         _raceNorm: normalizeQuery(faces.map(face => face.race)),
         _textNorm: normalizeQuery(card.card_text || faces.map(face => face.text)),
-        _rubyNorm: normalizeQuery(card.ruby || card.card_ruby || ""),
+        _rubyNorm: normalizeQuery(reading),
         _civList: civList,
         _isMulti: civList.length > 1,
         _isMono: civList.length === 1,
@@ -156,7 +163,7 @@ function normalizeQuery(str) {
     // 2. 全角数字（０〜９）を半角数字（0〜9）に変換する！
     .replace(/[０-９]/g, match => String.fromCharCode(match.charCodeAt(0) - 0xFEE0))
     // 3. 「」『』、中黒やスペース、記号をごっそり削る
-    .replace(/[「」『』・＝\s\-_・ー]/g, "")
+    .replace(/[「」『』・＝\s\-_・ー“”"＂]/g, "")
     .trim();
 }
 
@@ -3057,3 +3064,14 @@ if (favoriteViewEl) {
     });
   }
 });
+
+// While typing on a phone, hide the bottom nav: iOS lifts fixed bars above the keyboard,
+// where they float over the results (see style.css "body.is-typing").
+(function () {
+  const NON_TEXT = ['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image'];
+  const isTyping = el => Boolean(el) && (el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && !NON_TEXT.includes(el.type)));
+  document.addEventListener('focusin', e => { if (isTyping(e.target)) document.body.classList.add('is-typing'); });
+  document.addEventListener('focusout', () => setTimeout(() => {
+    if (!isTyping(document.activeElement)) document.body.classList.remove('is-typing');
+  }, 0));
+})();

@@ -47,11 +47,36 @@
     $('deck-save-state').textContent = dirty ? '● 未保存' : '保存済み';
     $('deck-save-state').classList.toggle('is-dirty', dirty);
   }
-  function confirmLeave() { return !isDirty() || window.confirm('未保存の変更があります。保存せずに移動しますか？'); }
+  // Leaving with unsaved changes asks "保存しますか？" (save / don't save / stay).
+  // The navigation is retried by `proceed` once the user has chosen.
+  let leaveDialog = null, leaveProceed = null;
+  function askLeave(proceed) {
+    if (!isDirty()) { proceed(); return; }
+    if (!leaveDialog) {
+      leaveDialog = el('dialog', 'deck-leave-dialog');
+      leaveDialog.setAttribute('aria-labelledby', 'deck-leave-title');
+      const title = el('h2', '', 'デッキを保存しますか？'); title.id = 'deck-leave-title';
+      const text = el('p', '', '変更がまだ保存されていません。');
+      const actions = el('div', 'deck-leave-actions');
+      const finish = action => { leaveDialog.close(); const go = leaveProceed; leaveProceed = null; if (go) action(go); };
+      leaveDialog.saveButton = button('保存して移動', 'deck-leave-save', () => finish(go => { save(); if (!isDirty()) go(); }));
+      actions.append(
+        leaveDialog.saveButton,
+        button('保存せずに移動', 'deck-leave-discard', () => finish(go => { savedSignature = JSON.stringify(draft); go(); })),
+        button('キャンセル', 'deck-leave-cancel', () => finish(() => {}))
+      );
+      leaveDialog.append(title, text, actions);
+      leaveDialog.addEventListener('cancel', () => { leaveProceed = null; });
+      document.body.append(leaveDialog);
+    }
+    leaveProceed = proceed;
+    leaveDialog.showModal();
+    leaveDialog.saveButton.focus();
+  }
   function closeDialog() { if ($('deck-card-dialog').open) $('deck-card-dialog').close(); selected = null; }
-  function beforeNavigation() {
+  function beforeNavigation(viewName) {
     if (!draft) return true;
-    if (!confirmLeave()) return false;
+    if (isDirty()) { askLeave(() => { if (typeof switchView === 'function') switchView(viewName); }); return false; }
     closeDialog(); clearDrag(); draft = null; $('deck-header-save').hidden = true; document.body.classList.remove('deck-editing');
     return true;
   }
@@ -79,8 +104,14 @@
     for (const deck of decks.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))) {
       const article = el('article', 'deck-list-item');
       const open = button('', 'deck-open', () => openEditor(decks.find(d => d.id === deck.id) || deck), deck.name + 'を編集');
+      // Key cards (主役) fan out from the right in the order they were set: 1st right/front, 2nd middle, 3rd left.
+      // One key card (or none: the first card) keeps the three-copy fan.
       const fan = el('div', 'deck-cover-fan'), card = C.cover(deck);
-      if (card) for (let i = 0; i < 3; i++) { const img = image(card); img.alt = ''; fan.append(img); }
+      const keys = C.heroes(deck).map(k => deck.cardSnapshots[k]).filter(Boolean).slice(0, 3);
+      if (keys.length > 1) {
+        if (keys.length === 2) fan.append(el('span', 'deck-fan-gap'));
+        keys.slice().reverse().forEach(k => { const img = image(k); img.alt = ''; fan.append(img); });
+      } else if (card) for (let i = 0; i < 3; i++) { const img = image(card); img.alt = ''; fan.append(img); }
       else fan.append(el('span', 'deck-empty-cover', '＋'));
       const icon = el('img', 'deck-cover-icon'); icon.src = 'images/nav-deck.svg'; icon.alt = ''; fan.append(icon);
       open.append(fan);
@@ -455,7 +486,7 @@
     $('deck-tab-adopted').addEventListener('click', () => setPane('adopted'));
     $('deck-tab-catalog').addEventListener('click', () => setPane('catalog'));
     $('deck-header-save').addEventListener('click', save);
-    $('deck-back').addEventListener('click', () => { if (confirmLeave()) { closeDialog(); openList(); } });
+    $('deck-back').addEventListener('click', () => askLeave(() => { closeDialog(); openList(); }));
     $('deck-name').addEventListener('input', () => { draft.name = $('deck-name').value; updateSaveState(); });
     $('deck-sort').addEventListener('change', () => { draft.sort = $('deck-sort').value; renderEditor(); });
     $('deck-options-toggle').addEventListener('click', () => { const open = $('deck-filter-options').hidden; $('deck-filter-options').hidden = !open; $('deck-options-toggle').setAttribute('aria-expanded', String(open)); });

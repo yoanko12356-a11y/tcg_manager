@@ -56,10 +56,17 @@ test('new deck -> 4 actual copies -> quantity/cover -> save -> list -> reload ->
  reloaded.setConfirm(true);reloaded.get('deck-list-grid').children[0].children[1].click();assert.equal(C.read(ui.store).length,0);
  assert.equal(ui.store.getItem('tcg_collection'),'{"preserve":4}');assert.equal(ui.store.getItem('tcg_favorite'),'{"wanted":2}');
 });
-test('dirty navigation can be cancelled; leaving cleans header state and preserves legacy navigation',()=>{
- const ui=setup();ui.nav('deck');ui.get('deck-create').click();ui.setConfirm(false);ui.nav('collection');assert.equal(ui.doc.body.classList.contains('deck-mode'),true);assert.equal(ui.counters.collection,0);
- ui.setConfirm(true);ui.nav('collection');assert.equal(ui.doc.body.classList.contains('deck-mode'),false);assert.equal(ui.doc.body.classList.contains('deck-editing'),false);assert.equal(ui.get('deck-header-save').hidden,true);assert.equal(ui.counters.collection,1);
+test('dirty navigation asks to save; cancel stays, leaving cleans header state and preserves legacy navigation',()=>{
+ const ui=setup();ui.nav('deck');ui.get('deck-create').click();ui.nav('collection');
+ const leave=()=>ui.doc.body.children.find(n=>n.classList.contains('deck-leave-dialog'));const btn=cls=>leave().querySelector('.'+cls);
+ assert.equal(leave().open,true);btn('deck-leave-cancel').click();assert.equal(leave().open,false);assert.equal(ui.doc.body.classList.contains('deck-mode'),true);assert.equal(ui.counters.collection,0);
+ ui.nav('collection');btn('deck-leave-discard').click();assert.equal(ui.doc.body.classList.contains('deck-mode'),false);assert.equal(ui.doc.body.classList.contains('deck-editing'),false);assert.equal(ui.get('deck-header-save').hidden,true);assert.equal(ui.counters.collection,1);
  ui.nav('favorite');ui.nav('market');ui.nav('search');assert.equal(ui.counters.favorite,1);assert.equal(ui.counters.market,1);assert.equal(ui.doc.body.classList.contains('search-mode'),true);
+});
+test('save-and-leave stores the deck, then navigates',()=>{
+ const ui=setup();ui.nav('deck');ui.get('deck-create').click();ui.get('deck-name').value='保存して移動';ui.get('deck-name').dispatch('input');ui.nav('collection');
+ ui.doc.body.children.find(n=>n.classList.contains('deck-leave-dialog')).querySelector('.deck-leave-save').click();
+ assert.equal(C.read(ui.store)[0].name,'保存して移動');assert.equal(ui.doc.body.classList.contains('collection-mode'),true);assert.equal(ui.counters.collection,1);
 });
 test('storage error does not lose in-memory edits or overwrite the saved deck',()=>{
  const ui=setup();ui.nav('deck');ui.get('deck-create').click();ui.get('deck-header-save').click();const previous=ui.store.getItem(C.STORAGE_KEY);
