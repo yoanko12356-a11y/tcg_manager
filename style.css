@@ -1892,3 +1892,11 @@ body.prices-off .card-price-info { display: none; }
   .group-member { flex-wrap: wrap; }
   .group-member-ops { width: 100%; justify-content: flex-start; padding-left: 48px; margin-top: -4px; }
 }
+
+/* スマホでボタンを続けて押したときに、ダブルタップで拡大されないようにする（2本指の拡大はそのまま使える） */
+* { touch-action: manipulation; }
+
+/* iPhone は文字が16pxより小さい入力欄を押すと画面を拡大するので、スマホでは16pxにそろえる */
+@media (max-width: 768px) and (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+}
