@@ -1992,3 +1992,14 @@ body.prices-off .card-price-info { display: none; }
   .chat-picker-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .chat-status[hidden], .chat-new-pill[hidden], .chat-attach-row[hidden], .chat-notice[hidden] { display: none; }
+
+/* ホームのグループ欄 */
+.home-group-list { display: grid; gap: 8px; }
+.home-group { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.home-group:hover { border-color: #9dccdf; }
+.home-group-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.home-group-name { font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-group-meta { font-size: .75rem; color: #64748b; }
+.home-group .group-unread { margin-left: 0; }
+.home-group-go { color: #94a3b8; font-size: 1.2rem; }
+.home-group-action { justify-self: start; border: 0; border-radius: 10px; background: #3f87a6; color: #fff; font: inherit; font-weight: 700; padding: 9px 16px; cursor: pointer; }

@@ -87,6 +87,15 @@
       </button>
     </div>
 
+    <!-- グループ（新着チャットの件数。押すとそのグループのチャットを開く） -->
+    <section class="home-block" aria-labelledby="home-groups-title">
+      <div class="home-block-head">
+        <h2 id="home-groups-title">グループ</h2>
+        <button type="button" class="home-more" data-tab="group">すべて見る ›</button>
+      </div>
+      <div id="home-group-list" class="home-group-list"></div>
+    </section>
+
     <!-- マイデッキ（続きから編集できる。未完成のデッキは残り枚数などを表示） -->
     <section class="home-block" aria-labelledby="home-decks-title">
       <div class="home-block-head">
@@ -111,11 +120,6 @@
       <div class="home-card-row" id="home-wanted-row"></div>
     </section>
 
-    <!-- コミュニティ機能（第2段階以降） -->
-    <section class="home-block home-soon">
-      <img src="images/nav-group.svg" alt="" class="home-soon-icon">
-      <p><strong>グループ機能は準備中です。</strong><br>始まると、新着チャットや自分への構築提案、受け渡しの予定がここに表示されます。</p>
-    </section>
 
     <!-- 相場ランキング：ナビから外したため非表示。処理とデータは削除せず残している -->
     <div id="home-price-rankings" hidden>

@@ -69,6 +69,7 @@
       if (currentId && !groups.some(g => g.id === currentId)) currentId = null;
     } catch (e) { loadError = friendly(e); }
     loading = false; render();
+    document.dispatchEvent(new CustomEvent('tcg:groups', { detail: { groups } }));
   }
   async function rpc(name, args) {
     const client = await sb();
@@ -403,5 +404,10 @@
   captureInviteLink();
   if (pendingCode() && document.readyState !== 'loading') resumeInvite();
   else if (pendingCode()) document.addEventListener('DOMContentLoaded', resumeInvite, { once: true });
-  window.TCGGroups = { reload: load, render };
+  // Used by the home screen.
+  function openGroup(id) {
+    if (typeof switchView === 'function') switchView('group');
+    if (groups.some(g => g.id === id)) { currentId = id; tab = 'chat'; render(); window.scrollTo(0, 0); }
+  }
+  window.TCGGroups = { reload: load, render, open: openGroup, state: () => ({ user, authKnown, loading, loadError, groups }), create: () => { if (typeof switchView === 'function') switchView('group'); if (user) openCreate(); } };
 })();
