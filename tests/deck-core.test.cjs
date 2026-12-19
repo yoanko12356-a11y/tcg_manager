@@ -23,7 +23,7 @@ test('cost sort, including cost zero, does not mutate stored order or ownership'
 test('draft saves at 0, 39 and 41; 40 is count-complete, not certified legal',()=>{
   const storage=memory(),d=C.create();
   for(const n of [0,39,40,41]) { C.setQuantity(d,card,n);C.write(storage,[d]); const [loaded]=C.read(storage);assert.equal(loaded.cards.length,n);assert.equal(C.status(loaded).isForty,n===40);assert.equal(C.status(loaded).excess,Math.max(0,n-40)); }
-  assert.match(C.status({...d,cards:d.cards.slice(0,40)}).label,/未検証/);
+  assert.match(C.status({...d,cards:d.cards.slice(0,40)}).label,/^40枚$/);
 });
 test('stable id distinguishes alternate printings and does not merge same-name records',()=>{
   const d=C.create();C.add(d,card);C.add(d,{...card,id:11});assert.equal(Object.keys(d.cardSnapshots).length,2);

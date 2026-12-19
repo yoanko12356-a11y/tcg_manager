@@ -51,6 +51,7 @@
     const dirty = Boolean(isDirty());
     $('deck-save-state').textContent = dirty ? '● 未保存' : '保存済み';
     $('deck-save-state').classList.toggle('is-dirty', dirty);
+    emit('tcg:deck-edited', { dirty });
   }
   // Leaving with unsaved changes asks "保存しますか？" (save / don't save / stay).
   // The navigation is retried by `proceed` once the user has chosen.
@@ -83,6 +84,7 @@
     if (!draft) return true;
     if (isDirty()) { askLeave(() => { if (typeof switchView === 'function') switchView(viewName); }); return false; }
     closeDialog(); clearDrag(); draft = null; $('deck-header-save').hidden = true; document.body.classList.remove('deck-editing');
+    emit('tcg:deck-closed', {});
     return true;
   }
   function loadStore() {
@@ -94,6 +96,7 @@
   }
   function openList() {
     clearDrag();
+    if (draft) emit('tcg:deck-closed', {});
     draft = null; selected = null;
     $('deck-list-view').hidden = false; $('deck-editor-view').hidden = true;
     $('deck-header-save').hidden = true;
@@ -132,15 +135,40 @@
       const meta = [el('p', 'deck-list-meta', `${state.count}/40枚　${state.label}`)];
       const heroNames = C.heroes(deck).map(k => C.title(deck.cardSnapshots[k] || {})).filter(Boolean);
       if (heroNames.length) { const label = el('p', 'deck-cover-label', '★ ' + heroNames.join('・')); label.title = '主役：' + heroNames.join('、'); meta.push(label); }
-      article.append(open, button('削除', 'deck-delete', () => deleteDeck(deck), deck.name + 'を削除'), name, ...meta);
+      const shareNote = window.TCGDeckShare?.listNote?.(deck.id);
+      if (shareNote) meta.push(el('p', 'deck-list-share', shareNote));
+      const menu = button('⋯', 'deck-menu-btn', e => { e.stopPropagation(); openDeckMenu(deck, article, name); }, deck.name + 'のメニュー');
+      menu.setAttribute('aria-haspopup', 'menu');
+      article.append(open, menu, name, ...meta);
       grid.append(article);
     }
   }
+  // 「⋯」 menu on each deck in the list: rename, sharing settings (deck-share.js) and delete.
+  let deckMenu = null;
+  function closeDeckMenu() { if (deckMenu) { const m = deckMenu; deckMenu = null; if (m.remove) m.remove(); else m.parentNode?.removeChild?.(m); } }
+  function openDeckMenu(deck, article, nameInput) {
+    const again = deckMenu && deckMenu.dataset.deckId === deck.id; closeDeckMenu(); if (again) return;
+    const menu = el('div', 'deck-menu'); menu.setAttribute('role', 'menu'); menu.dataset.deckId = deck.id;
+    const item = (label, onClick, cls, sub) => {
+      const b = button('', 'deck-menu-item' + (cls ? ' ' + cls : ''), () => { closeDeckMenu(); onClick(); });
+      b.setAttribute('role', 'menuitem'); b.append(el('span', '', label)); if (sub) b.append(el('small', '', sub)); menu.append(b);
+    };
+    item('デッキ名を変更', () => { nameInput.focus(); nameInput.select(); });
+    for (const extra of window.TCGDeckShare?.menuItems?.(deck) || []) item(extra.label, extra.onClick, '', extra.sub);
+    item('削除', () => deleteDeck(deck), 'is-danger');
+    article.append(menu);
+    deckMenu = menu;
+    menu.querySelector?.('button')?.focus();
+  }
+  document.addEventListener('click', e => { if (deckMenu && !deckMenu.contains?.(e.target)) closeDeckMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDeckMenu(); });
   function deleteDeck(deck) {
-    if (!window.confirm(`「${deck.name}」を削除しますか？この操作は元に戻せません。`)) return;
+    const extra = window.TCGDeckShare?.deleteNote?.(deck.id) || '';
+    if (!window.confirm(`「${deck.name}」を削除しますか？この操作は元に戻せません。${extra}`)) return;
     try {
       const current = C.read(localStorage).filter(d => d.id !== deck.id);
       C.write(localStorage, current); window.TCGSync?.schedule(); decks = current; renderList(); feedback('デッキを削除しました。');
+      emit('tcg:deck-deleted', { id: deck.id });
     } catch (e) { feedback('削除できませんでした。' + e.message, true); }
   }
   // Renaming from the list keeps updatedAt so the card does not jump while the user is still looking at it.
@@ -156,6 +184,7 @@
       C.write(localStorage, current); window.TCGSync?.schedule();
       decks = current; deck.name = next; input.value = next;
       feedback('デッキ名を変更しました。');
+      emit('tcg:deck-saved', { deck: C.clone(target), fromList: true });
     } catch (e) { input.value = deck.name; feedback('名前を変更できませんでした。' + e.message, true); }
   }
   function openEditor(deck) {
@@ -172,8 +201,10 @@
     emit('tcg:deck-opened', { deck: C.clone(draft), isNew: !deck });
   }
   function resolved(key) { return catalog.get(key) || draft.cardSnapshots[key] || C.candidates(draft).find(c => c.cardKey === key)?.snapshot; }
-  function save() {
+  // quiet: automatic save during live co-editing (no message).
+  function save(opts) {
     if (!draft) return;
+    const quiet = Boolean(opts && opts.quiet);
     const name = $('deck-name').value.trim();
     if (!name) { feedback('デッキ名を入力してください。', true); $('deck-name').focus(); return; }
     try {
@@ -185,8 +216,9 @@
       if (index < 0) current.push(next); else current[index] = next;
       C.write(localStorage, current); window.TCGSync?.schedule();
       draft = next; decks = current; loadedVersion = JSON.stringify(next); savedSignature = JSON.stringify(next);
-      $('deck-name').value = name; renderEditor();
-      feedback(C.status(next).isForty ? '保存しました。40枚です（殿堂などのルールは未検証）。' : '下書きとして保存しました。' + C.status(next).label);
+      if (document.activeElement !== $('deck-name')) $('deck-name').value = name;
+      renderEditor();
+      if (!quiet) feedback(C.status(next).isForty ? '保存しました。40枚です。' : '下書きとして保存しました。' + C.status(next).label);
       emit('tcg:deck-saved', { deck: C.clone(next) });
       return true;
     } catch (e) { feedback('保存できませんでした。編集中の内容はそのまま残っています。' + e.message, true); }
@@ -204,7 +236,8 @@
     const baseCounts = new Map();
     draft.cards.forEach(copy => { const name = C.title(draft.cardSnapshots[copy.cardKey]); baseCounts.set(name, (baseCounts.get(name) || 0) + 1); });
     const many = [...baseCounts].filter(([, n]) => n > 4);
-    $('deck-rule-warning').textContent = (many.length ? '同名カードが5枚以上あります。' : '') + '40枚未満・超過でも下書き保存できます。殿堂・同名制限・カード固有ルールは未判定です。';
+    $('deck-rule-warning').textContent = many.length ? '同名カードが5枚以上あります。' : '';
+    $('deck-rule-warning').hidden = !many.length;
     $('deck-rule-alert').hidden = !many.length;
     $('deck-rule-alert').textContent = many.length ? '同名5枚以上' : '';
     $('deck-rule-alert').title = many.map(([name, n]) => `${name}：${n}枚`).join('\n');
@@ -215,7 +248,7 @@
     if (!draft.cards.length) grid.append(el('p', 'deck-empty', window.matchMedia?.('(max-width: 768px)').matches ? '「カードを探す」から＋でカードを追加' : '右のカードをここにドラッグして追加'));
     const heroShown = new Set();
     for (const copy of C.orderedCopies(draft)) {
-      const card = resolved(copy.cardKey), tile = el('div', 'deck-copy'); tile.dataset.copyId = copy.id;
+      const card = resolved(copy.cardKey), tile = el('div', 'deck-copy'); tile.dataset.copyId = copy.id; tile.dataset.cardKey = copy.cardKey;
       const open = button('', 'deck-copy-open', () => showCard(copy.cardKey), C.title(card) + 'の詳細を表示');
       open.append(image(card));
       if (C.isHero(draft, copy.cardKey) && !heroShown.has(copy.cardKey)) {
@@ -738,14 +771,32 @@
       return true;
     } catch (e) { feedback('デッキを更新できませんでした。' + e.message, true); return false; }
   }
+  // Live co-editing: the open deck becomes `deck` (already merged with my unsaved edits), stored
+  // and treated as saved. The name box is left alone while the user is typing in it.
+  function applyMerged(deck) {
+    try {
+      if (storageError) throw new Error(storageError);
+      if (!draft || draft.id !== deck.id) return replaceStored(deck);
+      const current = C.read(localStorage), i = current.findIndex(d => d.id === deck.id);
+      if (i < 0) current.push(deck); else current[i] = deck;
+      C.write(localStorage, current); window.TCGSync?.schedule(); decks = current;
+      // "Typing" = the name box has focus and holds an unsaved name (not just focused on open).
+      const savedName = savedSignature ? JSON.parse(savedSignature).name : null;
+      const typing = document.activeElement === $('deck-name') && draft && draft.name !== savedName;
+      draft = C.clone(deck); loadedVersion = JSON.stringify(deck); savedSignature = JSON.stringify(draft);
+      if (typing) draft.name = $('deck-name').value; else $('deck-name').value = draft.name;
+      $('deck-sort').value = draft.sort; renderEditor();
+      return true;
+    } catch (e) { feedback('デッキを更新できませんでした。' + e.message, true); return false; }
+  }
   // Runs fn on the open deck (e.g. adopting a suggestion), then redraws.
   function editDraft(fn) {
     if (!draft) return false;
     fn(draft, { C, resolved }); renderEditor(); return true;
   }
   function openStored(id) { const deck = (loadStore(), decks.find(d => d.id === id)); if (deck) { switchView('deck'); openEditor(deck); } return Boolean(deck); }
-  window.TCGDeckUI = { beforeNavigation, openList, isEditing: () => Boolean(draft), setQuery, openDeck, createDeck, createDeckWith,
-    current: () => (draft ? C.clone(draft) : null), isDirty, save, replaceStored, editDraft, openStored, feedback,
+  window.TCGDeckUI = { beforeNavigation, openList, isEditing: () => Boolean(draft), setQuery, openDeck, createDeck, createDeckWith, renderList: () => { if (!draft && !$('deck-list-view').hidden) renderList(); },
+    current: () => (draft ? C.clone(draft) : null), isDirty, save, replaceStored, applyMerged, editDraft, openStored, feedback,
     stored: () => { try { return C.read(localStorage); } catch (e) { return []; } } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
