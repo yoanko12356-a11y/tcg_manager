@@ -1999,7 +1999,11 @@ body.prices-off .card-price-info { display: none; }
 .home-group:hover { border-color: #9dccdf; }
 .home-group-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .home-group-name { font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-group-meta { font-size: .75rem; color: #64748b; }
+.home-group-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.home-group-head .home-group-name { flex: 1; min-width: 0; }
+.home-group-time { flex: none; font-size: .72rem; color: #94a3b8; }
+.home-group-meta { font-size: .8rem; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-group-meta.is-unread { color: #1e293b; font-weight: 600; }
 .home-group .group-unread { margin-left: 0; }
 .home-group-go { color: #94a3b8; font-size: 1.2rem; }
 .home-group-action { justify-self: start; border: 0; border-radius: 10px; background: #3f87a6; color: #fff; font: inherit; font-weight: 700; padding: 9px 16px; cursor: pointer; }

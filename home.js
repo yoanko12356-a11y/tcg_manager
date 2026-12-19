@@ -127,18 +127,40 @@
       return;
     }
     const unread = id => window.TCGChat ? window.TCGChat.unreadFor(id) : 0;
-    const list = st.groups.slice().sort((a, b) => (unread(b.id) > 0) - (unread(a.id) > 0)).slice(0, 4);
+    const last = id => (window.TCGChat && window.TCGChat.latestFor ? window.TCGChat.latestFor(id) : null);
+    const when = g => { const m = last(g.id); return m ? Date.parse(m.created_at) || 0 : 0; };
+    // Like a messenger app: the group with the newest message comes first.
+    const list = st.groups.slice().sort((a, b) => when(b) - when(a) || (unread(b.id) > 0) - (unread(a.id) > 0)).slice(0, 4);
     for (const g of list) {
       const row = el('button', 'home-group'); row.type = 'button';
       row.addEventListener('click', () => G.open(g.id));
-      const n = unread(g.id), active = g.members.filter(m => !m.left_at).length;
+      const n = unread(g.id), m = last(g.id), active = g.members.filter(x => !x.left_at).length;
       const text = el('span', 'home-group-text');
-      text.append(el('strong', 'home-group-name', g.name), el('span', 'home-group-meta', n ? `新着メッセージ ${n}件` : `メンバー ${active}人`));
+      const head = el('span', 'home-group-head');
+      head.append(el('strong', 'home-group-name', g.name));
+      if (m) head.append(el('span', 'home-group-time', timeText(m.created_at)));
+      text.append(head, el('span', 'home-group-meta' + (n ? ' is-unread' : ''), m ? preview(g, m, st.user.id) : `メンバー ${active}人・まだメッセージはありません`));
       row.append(text);
       if (n) row.append(el('span', 'group-unread', n > 99 ? '99+' : String(n)));
-      row.append(el('span', 'home-group-go', '›'));
       box.append(row);
     }
+  }
+  function preview(g, m, myId) {
+    const member = g.members.find(x => x.user_id === m.sender_id);
+    const who = m.sender_id === myId ? 'あなた' : member ? member.display_name : '退会したメンバー';
+    if (m.deleted_at) return `${who}：メッセージの送信が取り消されました`;
+    const body = String(m.body || '').replace(/\s+/g, ' ').trim();
+    if (body) return `${who}：${body}`;
+    return m.cards ? `${who}：カードを${m.cards}枚送信しました` : `${who}：メッセージ`;
+  }
+  function timeText(iso) {
+    const d = new Date(iso); if (isNaN(d)) return '';
+    const now = new Date(), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const diff = Math.round((day(now) - day(d)) / 86400000);
+    if (diff === 0) return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+    if (diff === 1) return '昨日';
+    if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}/${d.getDate()}`;
+    return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
   }
   function render() { renderCollection(renderDecks()); renderGroups(); }
 

@@ -12,6 +12,7 @@
   let me = null;                      // signed-in user id
   let chat = null;                    // the open chat (one at a time)
   let unread = {}, unreadListeners = [], watcher = null, watcherClient = null;
+  let latest = {}; // group id -> newest message, for the previews on the home screen
 
   // ---------- helpers ----------
   function el(tag, cls, text) {
@@ -106,6 +107,7 @@
   function put(msg) {
     if (!chat || msg.group_id !== chat.gid) return;
     chat.messages.set(Number(msg.id), { ...msg, id: Number(msg.id) });
+    noteLatest(msg);
     // A message the server has is no longer waiting in the outbox.
     const i = outbox.findIndex(o => o.cid === msg.client_id && msg.sender_id === me);
     if (i >= 0) { outbox.splice(i, 1); saveOutbox(); }
@@ -412,6 +414,28 @@
     search.focus();
   }
 
+  // ---------- newest message per group (home screen previews) ----------
+  function noteLatest(msg, quiet) {
+    if (!msg || !msg.group_id) return;
+    const cur = latest[msg.group_id], id = Number(msg.id);
+    if (cur && (cur.id > id || (cur.id === id && cur.deleted_at && !msg.deleted_at))) return;
+    latest[msg.group_id] = { id, sender_id: msg.sender_id, body: msg.body || '', cards: Array.isArray(msg.cards) ? msg.cards.length : 0,
+      created_at: msg.created_at, deleted_at: msg.deleted_at || null };
+    if (!quiet) document.dispatchEvent(new CustomEvent('tcg:unread'));
+  }
+  async function refreshLatest() {
+    const groups = (window.TCGGroups && window.TCGGroups.state().groups) || [];
+    if (!me || !groups.length) return;
+    try {
+      const c = await client();
+      const rows = await Promise.all(groups.map(g => c.from('group_messages').select(COLS).eq('group_id', g.id)
+        .order('id', { ascending: false }).limit(1).then(r => (r.error ? null : (r.data || [])[0]))));
+      latest = {};
+      rows.forEach(m => { if (m) noteLatest(m, true); });
+      document.dispatchEvent(new CustomEvent('tcg:unread'));
+    } catch (e) { /* previews just stay as they were */ }
+  }
+
   // ---------- unread counts (group list and nav) ----------
   function emitUnread() {
     const total = Object.values(unread).reduce((a, b) => a + (b || 0), 0);
@@ -432,6 +456,7 @@
       if (error) throw error;
       unread = {};
       (data || []).forEach(r => { unread[r.group_id] = Number(r.unread) || 0; });
+      refreshLatest();
       if (chat && chat.root && chat.root.isConnected && nearBottom() && document.visibilityState !== 'hidden') unread[chat.gid] = 0;
       emitUnread();
     } catch (e) { /* chat tables may not exist yet; badges just stay hidden */ }
@@ -443,15 +468,20 @@
     watcher = c.channel('chat-unread')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'group_messages' }, p => {
         const m = p.new;
-        if (!m || m.sender_id === me) return;
-        if (chat && chat.gid === m.group_id && chat.root && chat.root.isConnected && nearBottom() && document.visibilityState !== 'hidden') return;
+        noteLatest(m, true);
+        if (!m || m.sender_id === me) { document.dispatchEvent(new CustomEvent('tcg:unread')); return; }
+        if (chat && chat.gid === m.group_id && chat.root && chat.root.isConnected && nearBottom() && document.visibilityState !== 'hidden') { document.dispatchEvent(new CustomEvent('tcg:unread')); return; }
         unread[m.group_id] = (unread[m.group_id] || 0) + 1; emitUnread();
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'group_messages' }, p => {
+        const m = p.new, cur = m && latest[m.group_id];
+        if (cur && cur.id === Number(m.id) && m.deleted_at) { cur.deleted_at = m.deleted_at; cur.body = ''; cur.cards = 0; document.dispatchEvent(new CustomEvent('tcg:unread')); }
       })
       .subscribe(status => { if (status === 'SUBSCRIBED') refreshUnread(); });
   }
   function unwatch() {
     if (watcher && watcherClient) watcherClient.removeChannel(watcher);
-    watcher = null; watcherClient = null; unread = {}; emitUnread();
+    watcher = null; watcherClient = null; unread = {}; latest = {}; emitUnread();
   }
 
   // ---------- public ----------
@@ -488,11 +518,13 @@
     refreshUnread();
     if (chat && chat.root && chat.root.isConnected) refresh();
   });
+  document.addEventListener('tcg:groups', () => { if (me) refreshLatest(); });
   window.addEventListener('online', () => { if (me) { refreshUnread(); if (chat && chat.root && chat.root.isConnected) refresh(); } });
 
   window.TCGChat = {
     mount, close,
     unreadFor: gid => unread[gid] || 0,
+    latestFor: gid => latest[gid] || null,
     onUnread: fn => { unreadListeners.push(fn); }
   };
 })();
