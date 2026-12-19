@@ -1813,3 +1813,7 @@ body.prices-off .card-price-info { display: none; }
 .account-sync-actions { display: flex; gap: 8px; }
 .account-sync-actions .account-secondary { white-space: nowrap; padding: 8px 10px; font-size: .85rem; background: #fff; }
 .account-sync-actions .account-secondary:disabled { opacity: .6; cursor: wait; }
+/* Keyboard open on a phone: keep the bottom bars from floating above the keyboard. */
+@media (max-width: 768px) and (pointer: coarse) {
+  body.is-typing .app-bottom-nav, body.is-typing .deck-mobile-tabs { display: none !important; }
+}

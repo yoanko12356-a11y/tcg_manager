@@ -3057,3 +3057,14 @@ if (favoriteViewEl) {
     });
   }
 });
+
+// While typing on a phone, hide the bottom nav: iOS lifts fixed bars above the keyboard,
+// where they float over the results (see style.css "body.is-typing").
+(function () {
+  const NON_TEXT = ['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image'];
+  const isTyping = el => Boolean(el) && (el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && !NON_TEXT.includes(el.type)));
+  document.addEventListener('focusin', e => { if (isTyping(e.target)) document.body.classList.add('is-typing'); });
+  document.addEventListener('focusout', () => setTimeout(() => {
+    if (!isTyping(document.activeElement)) document.body.classList.remove('is-typing');
+  }, 0));
+})();
