@@ -11,7 +11,7 @@
   }
   function avatarUrl(u) {
     const m = (u && u.user_metadata) || {};
-    return m.avatar_url || m.picture || '';
+    return m.custom_avatar_url || m.avatar_url || m.picture || '';
   }
 
   function renderHeader() {
@@ -43,6 +43,18 @@
       const name = document.createElement('strong'); name.textContent = displayName(user);
       const mail = document.createElement('span'); mail.textContent = user.email || '';
       text.append(name, mail); who.append(text);
+      const iconRow = document.createElement('div'); iconRow.className = 'account-icon-actions';
+      const change = document.createElement('button'); change.type = 'button'; change.className = 'account-secondary'; change.textContent = 'アイコンを変更';
+      change.addEventListener('click', () => changeIcon());
+      iconRow.append(change);
+      if ((user.user_metadata || {}).custom_avatar_url) {
+        const back = document.createElement('button'); back.type = 'button'; back.className = 'account-link'; back.textContent = 'Googleの画像に戻す';
+        back.addEventListener('click', () => changeIcon(true));
+        iconRow.append(back);
+      }
+      const iconNote = document.createElement('p'); iconNote.className = 'account-note';
+      iconNote.textContent = 'アイコンは参加している全部のグループで使われます。';
+      text.append(iconRow, iconNote);
       const sync = document.createElement('div'); sync.className = 'account-sync';
       const syncTitle = document.createElement('strong'); syncTitle.textContent = 'クラウド保存';
       const syncState = document.createElement('p'); syncState.className = 'account-sync-state'; syncState.setAttribute('role', 'status');
@@ -134,6 +146,31 @@
       announce();
       if (authError || params.has('code')) { open(); renderDialog('ログインできませんでした。' + (e.message || ''), true); }
     }
+  }
+
+  // Personal icon: one per account, used in every group. Stored as custom_avatar_url in the
+  // account's metadata (Google login does not overwrite that key) and copied to each group.
+  async function changeIcon(useGoogle) {
+    if (!user || busy) return;
+    const old = (user.user_metadata || {}).custom_avatar_url || '';
+    try {
+      let url = null;
+      if (!useGoogle) {
+        const blob = await window.TCGIcons.pick(); if (!blob) return;
+        busy = true; renderDialog('アイコンをアップロードしています…');
+        url = await window.TCGIcons.upload('users/' + user.id, blob);
+      } else { busy = true; renderDialog('Googleの画像に戻しています…'); }
+      const c = await window.TCGCloud.client();
+      const { data, error } = await c.auth.updateUser({ data: { custom_avatar_url: url } });
+      if (error) throw error;
+      if (data && data.user) user = data.user;
+      const m = user.user_metadata || {};
+      const { error: e2 } = await c.rpc('set_my_avatar', { url: url || m.avatar_url || m.picture || null });
+      if (e2) throw new Error(/does not exist|schema cache|PGRST202/i.test(e2.message + e2.code) ? 'グループへの反映は、データベースの初期設定のあとに行われます。' : e2.message);
+      if (old && old !== url) window.TCGIcons.remove(old);
+      busy = false; renderHeader(); renderDialog(useGoogle ? 'Googleの画像に戻しました。' : 'アイコンを変更しました。');
+      window.TCGGroups?.reload?.();
+    } catch (e) { busy = false; renderHeader(); renderDialog((e && e.message) || 'アイコンを変更できませんでした。', true); }
   }
 
   window.TCGAccount = { open, user: () => user, displayName, avatarUrl, ready: () => announced !== undefined };

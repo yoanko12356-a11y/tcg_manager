@@ -369,3 +369,9 @@ body.deck-touch-dragging { -webkit-user-select: none; user-select: none; }
   #deck-dialog-code { margin-left: 0; }
   #deck-dialog-civ { margin-left: auto; }
 }
+/* Phones: 8 cards per row like the usual Duel Masters deck builders (40 cards = 5 rows). */
+@media (max-width:768px) {
+  .deck-copies { grid-template-columns: repeat(8,minmax(0,1fr)); gap: 3px; padding: 2px 0; min-height: 0; }
+  .deck-adopted { padding-left: 6px; padding-right: 6px; }
+  .deck-copy img { border-radius: 2px; }
+}

@@ -69,7 +69,10 @@
   }
   function openCard(info) {
     const card = findCard(info);
-    if (card && typeof openCardModal === 'function') openCardModal(card);
+    if (!card || typeof openCardModal !== 'function') return;
+    // The detail screen takes the same shape as the search results (image / code / price / cardData).
+    const snap = window.TCGDeckCore ? window.TCGDeckCore.snapshot(card) : {};
+    openCardModal({ image: card.image_url || card.image || card.img || info.image || '', name: card.name, code: snap.product_code || info.code || '', price: '¥—', cardData: card });
   }
   function cardTile(info, extra) {
     const tile = btn('', 'chat-card', () => openCard(info), `${info.name || 'カード'}の詳細`);
@@ -359,59 +362,139 @@
   }
 
   // ---------- card picker ----------
+  const CIVS = [['光', 'light'], ['水', 'water'], ['火', 'fire'], ['自然', 'nature'], ['闇', 'dark'], ['ゼロ', 'zero'], ['多色', 'multi'], ['単色', 'monochrome']];
+  // Same search as the search screen and the deck editor: keyword box, civilization icons, and the
+  // gear for extra keyword boxes, cost / power ranges and the civilization rule.
   function openPicker() {
     let dialog = document.getElementById('chat-card-dialog');
     if (!dialog) { dialog = el('dialog', 'chat-picker'); dialog.id = 'chat-card-dialog'; document.body.append(dialog); }
     const picked = chat.attach.slice();
+    let limit = 60, timer;
     dialog.replaceChildren();
     const head = el('div', 'chat-picker-head');
     head.append(el('h3', '', 'カードを添付'), btn('×', 'chat-picker-close', () => dialog.close(), '閉じる'));
-    const search = el('input', 'chat-picker-search'); search.type = 'search'; search.placeholder = 'カード名・読み・型番・種族で検索'; search.autocomplete = 'off';
-    const info = el('p', 'chat-picker-info');
+
+    const queryRow = el('div', 'deck-query-row');
+    const query = el('input', 'chat-picker-search'); query.type = 'search'; query.placeholder = 'カード名、型番、種族で検索…'; query.autocomplete = 'off';
+    query.setAttribute('aria-label', '添付するカードを検索');
+    const gear = btn('', 'deck-options-toggle', () => { const open = options.hidden; options.hidden = !open; gear.setAttribute('aria-expanded', String(open)); }, '詳細条件');
+    gear.setAttribute('aria-expanded', 'false');
+    const gearImg = el('img'); gearImg.src = 'images/filter-toggle-btn.svg'; gearImg.alt = ''; gear.append(gearImg);
+    queryRow.append(query, gear);
+
+    const civs = el('div', 'deck-civ-filters chat-picker-civs'); civs.setAttribute('aria-label', '文明フィルター');
+    CIVS.forEach(([name, icon]) => {
+      const b = btn('', 'deck-civ-btn', () => { b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); request(); }, name);
+      b.dataset.civ = name; b.setAttribute('aria-pressed', 'false');
+      const img = el('img'); img.src = `images/icon-civ-${icon}.svg`; img.alt = ''; b.append(img); civs.append(b);
+    });
+
+    const options = el('div', 'deck-filter-options'); options.hidden = true;
+    const subHead = el('div', 'deck-sub-head'); subHead.append(el('span', '', '追加キーワード'), btn('＋', 'deck-sub-add', () => addRow(true), 'キーワードの枠を追加'));
+    const subRows = el('div', 'deck-sub-rows');
+    function addRow(focus) {
+      const row = el('div', 'deck-sub-row'), type = el('select', 'deck-sub-type');
+      [['all', 'すべて'], ['name', '名前'], ['text', 'テキスト'], ['race', '種族']].forEach(([v, t]) => { const o = el('option', '', t); o.value = v; type.append(o); });
+      type.setAttribute('aria-label', '探す対象');
+      const input = el('input', 'deck-sub-input'); input.placeholder = '追加キーワード'; input.autocomplete = 'off'; input.setAttribute('aria-label', '追加キーワード');
+      const remove = btn('✕', 'deck-sub-remove', () => { if (subRows.children.length > 1) row.remove(); else input.value = ''; request(); }, 'この枠を削除');
+      type.addEventListener('change', request); input.addEventListener('input', request);
+      row.append(type, input, remove); subRows.append(row);
+      if (focus) input.focus();
+    }
+    const range = (label, key) => {
+      const row = el('div', 'deck-range');
+      const min = el('input'); min.type = 'number'; min.min = '0'; min.placeholder = '下限'; min.setAttribute('aria-label', label + '下限');
+      const max = el('input'); max.type = 'number'; max.min = '0'; max.placeholder = '上限'; max.setAttribute('aria-label', label + '上限');
+      min.addEventListener('input', request); max.addEventListener('input', request);
+      row.append(el('span', '', label), min, el('span', '', '〜'), max);
+      return { row, min, max, key };
+    };
+    const cost = range('コスト'), power = range('パワー');
+    const matchLabel = el('label', '', '文明の条件'); const match = el('select');
+    [['or', 'いずれか含む'], ['and', 'すべて含む']].forEach(([v, t]) => { const o = el('option', '', t); o.value = v; match.append(o); });
+    match.addEventListener('change', request); matchLabel.append(match);
+    const uniqueLabel = el('label'); const unique = el('input'); unique.type = 'checkbox'; unique.checked = true; unique.addEventListener('change', request);
+    uniqueLabel.append(unique, document.createTextNode('同名カードをまとめる'));
+    const reset = btn('条件をリセット', 'deck-secondary', () => {
+      query.value = ''; subRows.replaceChildren(); addRow(false);
+      [cost.min, cost.max, power.min, power.max].forEach(i => { i.value = ''; });
+      match.value = 'or'; unique.checked = true;
+      civs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false'));
+      request();
+    });
+    options.append(subHead, el('p', 'deck-sub-note', '枠どうしは「または」、1つの枠の中のスペース区切りは「かつ」で探します。'), subRows, cost.row, power.row, matchLabel, uniqueLabel, reset);
+    addRow(false);
+
+    const tray = el('div', 'chat-picker-tray');
+    const info = el('p', 'chat-picker-info'); info.setAttribute('role', 'status');
     const grid = el('div', 'chat-picker-grid');
+    const more = btn('さらに表示', 'deck-secondary chat-picker-more', () => { limit += 60; update(); });
     const foot = el('div', 'chat-picker-foot');
     const done = btn('', 'chat-send', () => { chat.attach = picked.slice(0, MAX_CARDS); dialog.close(); draw({ composer: true }); chat.input.focus(); });
     foot.append(btn('キャンセル', 'chat-action', () => dialog.close()), done);
-    const ready = typeof allCards !== 'undefined' && allCards.length && typeof matchesUnifiedSearch === 'function';
-    let timer;
-    function update() {
-      done.textContent = picked.length ? `${picked.length}枚を添付` : '添付しない';
-      grid.replaceChildren();
-      if (!ready) { info.textContent = 'カードデータを読み込み中です。少し待ってから開き直してください。'; return; }
-      const words = search.value.trim().split(/\s+/).map(w => normalizeQuery(w)).filter(Boolean);
-      if (!words.length) {
-        info.textContent = picked.length ? `選んだカード（最大${MAX_CARDS}枚）` : '検索して、送りたいカードを選んでください（最大10枚）。';
-        picked.forEach(p => grid.append(pickTile(p, true)));
-        return;
-      }
-      const seen = new Set(), hits = [];
-      for (const card of allCards) {
-        if (!matchesUnifiedSearch(card, words)) continue;
-        const ci = cardInfo(card); if (seen.has(ci.key)) continue; seen.add(ci.key);
-        hits.push(ci); if (hits.length >= 60) break;
-      }
-      info.textContent = hits.length ? (hits.length >= 60 ? '60件まで表示しています。言葉を足すと絞り込めます。' : `${hits.length}件`) : '一致するカードがありません。';
-      hits.forEach(h => grid.append(pickTile(h, picked.some(p => p.key === h.key))));
+    const ready = typeof allCards !== 'undefined' && allCards.length && typeof matchesCardSearchFilters === 'function';
+
+    function filters() {
+      const words = v => String(v || '').trim().split(/\s+/).map(w => normalizeQuery(w)).filter(Boolean);
+      const num = i => (i.value === '' ? NaN : parseInt(i.value, 10));
+      return {
+        normalizedKeywords: words(query.value),
+        slideConditions: [...subRows.querySelectorAll('.deck-sub-row')].map(r => ({ type: r.querySelector('select').value || 'all', keywords: words(r.querySelector('input').value) })).filter(c => c.keywords.length),
+        selectedCivs: [...civs.querySelectorAll('[aria-pressed="true"]')].map(b => b.dataset.civ),
+        matchMode: match.value, costMin: num(cost.min), costMax: num(cost.max), powerMin: num(power.min), powerMax: num(power.max)
+      };
     }
+    function drawTray() {
+      tray.replaceChildren();
+      done.textContent = picked.length ? `${picked.length}枚を添付` : '添付しない';
+      if (!picked.length) return;
+      tray.append(el('span', 'chat-picker-tray-title', `選んだカード ${picked.length}/${MAX_CARDS}`));
+      const row = el('div', 'chat-picker-tray-row');
+      picked.forEach(p => {
+        const chip = btn('', 'chat-picker-chip', () => { picked.splice(picked.indexOf(p), 1); update(); }, `${p.name}を外す`);
+        const img = el('img'); img.alt = ''; if (p.image) img.src = p.image;
+        chip.append(img, el('span', 'chat-picker-chip-x', '×'));
+        row.append(chip);
+      });
+      tray.append(row);
+    }
+    function update() {
+      drawTray();
+      grid.replaceChildren(); more.hidden = true;
+      if (!ready) { info.textContent = 'カードデータを読み込み中です。少し待ってから開き直してください。'; return; }
+      const f = filters();
+      const active = f.normalizedKeywords.length || f.slideConditions.length || f.selectedCivs.length || [f.costMin, f.costMax, f.powerMin, f.powerMax].some(n => !Number.isNaN(n));
+      if (!active) { info.textContent = 'キーワードや文明で探して、送りたいカードを選んでください（最大10枚）。'; return; }
+      let hits = allCards.filter(card => matchesCardSearchFilters(card, f)).sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+      const seen = new Set();
+      hits = hits.filter(card => { const k = unique.checked ? (window.TCGDeckCore ? window.TCGDeckCore.title(card) : card.name) : cardInfo(card).key; if (seen.has(k)) return false; seen.add(k); return true; });
+      info.textContent = hits.length ? `${hits.length.toLocaleString()}件` : '一致するカードがありません。';
+      hits.slice(0, limit).forEach(card => { const ci = cardInfo(card); grid.append(pickTile(ci, picked.some(p => p.key === ci.key))); });
+      more.hidden = hits.length <= limit;
+    }
+    function request() { limit = 60; clearTimeout(timer); timer = setTimeout(update, 150); }
     function pickTile(ci, on) {
       const tile = btn('', 'chat-pick' + (on ? ' is-picked' : ''), () => {
         const i = picked.findIndex(p => p.key === ci.key);
         if (i >= 0) picked.splice(i, 1);
         else if (picked.length >= MAX_CARDS) { info.textContent = `添付できるのは${MAX_CARDS}枚までです。`; return; }
         else picked.push(ci);
-        update();
+        const keep = grid.scrollTop; update(); grid.scrollTop = keep;
       }, `${ci.name}を${on ? '外す' : '選ぶ'}`);
       const img = el('img'); img.alt = ''; img.loading = 'lazy'; if (ci.image) img.src = ci.image;
       img.addEventListener('error', () => img.removeAttribute('src'), { once: true });
-      tile.append(img, el('span', 'chat-card-name', ci.name), el('span', 'chat-pick-code', ci.code));
+      tile.append(img, el('span', 'chat-pick-code', ci.code), el('span', 'chat-card-name', ci.name));
       if (on) tile.append(el('span', 'chat-pick-check', '✓'));
       return tile;
     }
-    search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(update, 150); });
-    dialog.append(head, search, info, grid, foot);
+    query.addEventListener('input', request);
+    const body = el('div', 'chat-picker-body');
+    body.append(queryRow, civs, options, info, grid, more);
+    dialog.append(head, tray, body, foot);
     update();
     dialog.showModal();
-    search.focus();
+    if (!matchMedia('(pointer: coarse)').matches) query.focus();
   }
 
   // ---------- newest message per group (home screen previews) ----------

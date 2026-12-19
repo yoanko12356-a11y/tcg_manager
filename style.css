@@ -1796,7 +1796,8 @@ body.prices-off .card-price-info { display: none; }
 .account-google:disabled { opacity: .6; cursor: wait; }
 .account-secondary { width: 100%; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 10px; background: #f8fafc; font-weight: 700; color: #334155; cursor: pointer; }
 .account-user { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-.account-user div { display: flex; flex-direction: column; min-width: 0; }
+.account-user > div { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.account-user { align-items: flex-start; }
 .account-user strong { font-size: 1rem; }
 .account-user span { font-size: .8rem; color: #64748b; overflow-wrap: anywhere; }
 .account-avatar { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; }
@@ -1975,9 +1976,22 @@ body.prices-off .card-price-info { display: none; }
 .chat-picker-head { display: flex; align-items: center; justify-content: space-between; }
 .chat-picker-head h3 { margin: 0; font-size: 1rem; }
 .chat-picker-close { border: 0; background: none; font-size: 26px; line-height: 1; color: #64748b; cursor: pointer; }
-.chat-picker-search { border: 1px solid #cbd5e1; border-radius: 10px; padding: 9px 12px; font: inherit; font-size: 16px; }
 .chat-picker-info { margin: 0; font-size: .78rem; color: #64748b; }
-.chat-picker-grid { flex: 1; min-height: 160px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; align-content: start; padding: 2px; }
+.chat-picker-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 2px; }
+.chat-picker-body .deck-query-row { background: #e5e7eb; }
+.chat-picker-search { flex: 1; min-width: 0; border: 0; background: transparent; padding: 8px 4px; font: inherit; font-size: 16px; outline: none; }
+.chat-picker-civs { margin: 10px 0; }
+.chat-picker-civs .deck-civ-btn { width: calc((100% - 35px) / 8); height: 38px; }
+.chat-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; align-content: start; padding: 2px; margin-top: 6px; }
+.chat-picker-more { display: block; margin: 12px auto 4px; }
+.chat-picker-more[hidden] { display: none; }
+.chat-picker-tray { display: flex; flex-direction: column; gap: 4px; }
+.chat-picker-tray:empty { display: none; }
+.chat-picker-tray-title { font-size: .75rem; color: #475569; font-weight: 700; }
+.chat-picker-tray-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.chat-picker-chip { position: relative; flex: none; width: 42px; padding: 0; border: 0; background: none; cursor: pointer; }
+.chat-picker-chip img { width: 42px; aspect-ratio: 63/88; object-fit: cover; border-radius: 3px; background: #f1f5f9; display: block; }
+.chat-picker-chip-x { position: absolute; top: -4px; right: -4px; width: 18px; height: 18px; border-radius: 50%; background: #334155; color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
 .chat-pick { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; border: 2px solid transparent; border-radius: 8px; background: #fff; cursor: pointer; font: inherit; color: inherit; min-width: 0; }
 .chat-pick img { width: 100%; aspect-ratio: 63/88; object-fit: contain; border-radius: 4px; background: #f1f5f9; }
 .chat-pick-code { font-size: .62rem; color: #64748b; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1989,7 +2003,8 @@ body.prices-off .card-price-info { display: none; }
   .chat { height: calc(100dvh - 52px - 122px - 70px - env(safe-area-inset-bottom)); min-height: 300px; border-radius: 12px; }
   body.is-typing .chat { height: calc(100dvh - 52px - 122px); }
   .chat-picker { width: 100vw; max-width: 100vw; height: 88dvh; max-height: 88dvh; margin: auto auto 0; border-radius: 16px 16px 0 0; }
-  .chat-picker-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .chat-picker-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .chat-picker-civs .deck-civ-btn { height: 34px; }
 }
 .chat-status[hidden], .chat-new-pill[hidden], .chat-attach-row[hidden], .chat-notice[hidden] { display: none; }
 
@@ -2071,3 +2086,22 @@ body.scan-open { overflow: hidden; }
 .scan-choice span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scan-log { font-size: .75rem; color: #cbd5e1; }
 @media (max-width: 768px) { .scan-entry { padding: 8px 14px 0; } }
+
+/* ---------- icons (group and personal) ---------- */
+.group-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 48px; height: 48px; border-radius: 14px; overflow: hidden; background: #3f87a6; color: #fff; font-weight: 800; font-size: 1.3rem; }
+.group-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.group-icon.is-letter { background: linear-gradient(135deg, #3f87a6, #2c6a86); }
+.group-card-icon { width: 52px; height: 52px; }
+.group-card-text .group-card-faces { margin-top: 6px; }
+.group-card-text .group-card-faces .group-avatar { width: 24px; height: 24px; margin-left: -6px; }
+.group-card-text .group-card-faces .group-avatar:first-child { margin-left: 0; }
+.group-card-text .group-card-faces .group-avatar-initial { font-size: .7rem; }
+.group-head-icon { width: 36px; height: 36px; border-radius: 10px; font-size: 1rem; }
+.group-drawer-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.group-drawer-icon { width: 44px; height: 44px; }
+.group-drawer-edits { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.home-group-icon { width: 44px; height: 44px; border-radius: 12px; font-size: 1.1rem; }
+.account-user .account-icon-actions { flex-direction: row; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
+.account-icon-actions .account-secondary { width: auto; padding: 6px 12px; font-size: .85rem; }
+.account-link { border: 0; background: none; padding: 0; color: #2c6a86; font: inherit; font-size: .85rem; text-decoration: underline; cursor: pointer; }
+.account-icon-actions + .account-note { margin: 6px 0 0; font-size: .78rem; }
