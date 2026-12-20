@@ -2466,3 +2466,7 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
 .trade-request { border-left: 3px solid #f59e0b; padding-left: 8px; }
 .trade-pick.is-picked .trade-card { outline: 3px solid #0e7490; outline-offset: 2px; border-radius: 8px; }
 .trade-pick .share-primary, .trade-pick .share-secondary { padding: 4px 8px; font-size: .72rem; white-space: nowrap; }
+/* 未所持カードモード: copies I do not hold */
+.deck-copy.is-unowned .deck-copy-open img { filter: grayscale(.85) brightness(1.08) opacity(.55); }
+.deck-copy.is-unowned .deck-copy-open { position: relative; }
+.deck-unowned-badge { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); padding: 1px 6px; border-radius: 999px; background: #475569e6; color: #fff; font-size: .62rem; font-weight: 700; white-space: nowrap; pointer-events: none; }
