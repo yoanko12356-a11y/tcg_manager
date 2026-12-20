@@ -2567,5 +2567,5 @@ button.chat-quote { cursor: pointer; }
 .modal-chat-action { padding: 8px 14px; border: 1px solid #3f87a6; border-radius: 999px; background: #fff; color: #0f3443; font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer; }
 .modal-chat-action.is-main { background: #3f87a6; color: #fff; }
 /* 貼ってあるカードは小さめに横へ並べる（タップすると大きく見られる） */
-.chat-cards { display: flex; flex-wrap: wrap; gap: 6px; width: auto; max-width: 282px; }
-.chat-cards .chat-card { flex: 0 0 66px; width: 66px; }
+.chat-cards { display: flex; flex-wrap: wrap; gap: 6px; width: auto; max-width: 266px; }
+.chat-cards .chat-card { flex: 0 0 62px; width: 62px; }
