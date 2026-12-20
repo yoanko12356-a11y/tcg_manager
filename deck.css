@@ -77,7 +77,6 @@ body.deck-editing .header-center { max-width: 350px; }
 .deck-search-name { font-size: .74rem; font-weight: 700; margin-top: 0; }
 
 
-.deck-search-more { display: block; width: 100%; margin-top: 20px; }
 .deck-search-empty { grid-column: 1/-1; color: #64748b; padding: 30px 4px; font-size: .85rem; }
 .deck-feedback { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); max-width: min(90vw,700px); background: #334155; color: white; font-size: .85rem; padding: 9px 18px; border-radius: 8px; box-shadow: 0 3px 15px #0003; z-index: 3100; pointer-events: none; }
 .deck-feedback:empty { display: none; }
@@ -159,7 +158,6 @@ body.deck-mode .header-right { margin-left: auto; }
 .deck-search-add > img { max-width: 112px; margin: auto; background: none; }
 .deck-search-code, .deck-search-name { font-size: 13px; line-height: 1.12; margin-top: 5px; color: #111; font-weight: 600; }
 .deck-search-name { margin-top: 0; }
-.deck-search-more { flex-shrink: 0; margin-top: 8px; }
 .deck-catalog.is-remove-over { outline: 3px dashed #d94b73; outline-offset: -4px; background: #fff4f6; }
 .deck-catalog.is-remove-over::after { content: 'ここに戻すと1枚外す'; position: absolute; inset: auto 16px 20px; text-align: center; padding: 12px; border-radius: 6px; background: #b73557; color: white; pointer-events: none; }
 .deck-list-toolbar { padding: 6px 16px 0; }
@@ -262,7 +260,7 @@ body.deck-mode .header-right { margin-left: auto; }
   .deck-copies { max-height: none; overflow: visible; }
   .deck-catalog { border-top: 0; padding-top: 10px; }
   .deck-search-results { max-height: none; overflow: visible; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px 10px; }
-  .deck-search-meta span:last-child { display: none; }
+  .deck-search-hint { display: none; }
   .deck-search-card.is-adopted .deck-search-add > img { outline: 3px solid #3f87a6; outline-offset: 1px; }
   .deck-search-steps { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 6px; }
   .deck-step-btn { width: 36px; height: 36px; border-radius: 50%; border: 0; font-size: 22px; line-height: 1; font-weight: 700; padding: 0; }
@@ -330,9 +328,8 @@ body.deck-touch-dragging { -webkit-user-select: none; user-select: none; }
   .deck-workspace[data-pane="adopted"] .deck-search-shelf .deck-catalog { display: block; height: auto; padding: 4px 0 8px; border: 0; }
   .deck-search-shelf .deck-search-results { display: flex; overflow-x: auto; max-height: none; gap: 10px; padding: 2px 2px 8px; scrollbar-width: thin; }
   .deck-search-shelf .deck-search-card { flex: 0 0 84px; width: 84px; }
-  .deck-search-shelf .deck-search-meta > span:last-child { display: none; }
+  .deck-search-shelf .deck-search-hint { display: none; }
   .deck-search-shelf .deck-step-btn { width: 30px; height: 30px; font-size: 19px; }
-  .deck-search-shelf .deck-search-more { margin-top: 4px; }
 }
 
 /* ===== カード詳細：左右の端と上下をそろえる ===== */
@@ -422,3 +419,20 @@ body.deck-touch-dragging { -webkit-user-select: none; user-select: none; }
 .deck-copy .swipe-hint span { padding: 2px 8px; border-radius: 999px; background: #1e293bdd; color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap; transition: background .15s, transform .15s; }
 .deck-copy.is-swipe-up .swipe-up { background: #2563eb; transform: scale(1.12); }
 .deck-copy.is-swipe-down .swipe-down { background: #dc2626; transform: scale(1.12); }
+
+/* ===== 検索結果の並べ替え ===== */
+.deck-search-meta { align-items: center; }
+.deck-search-sort { margin-left: auto; }
+.deck-search-sort select { padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #222; font: inherit; font-size: 13px; font-weight: 700; }
+/* ===== スマホ：カード詳細の画像を大きく（style.css のカード詳細と同じ大きさ） ===== */
+@media (max-width: 768px) {
+  .deck-card-dialog { width: 94vw; max-width: 94vw; max-height: 88vh; max-height: 88dvh; padding: 12px 15px 16px; }
+  .deck-dialog-media { width: 100%; max-width: 340px; margin-top: 34px; }
+  #deck-dialog-image { width: min(100%, 340px, 46vh); width: min(100%, 340px, 46dvh); max-height: none; height: auto; border-radius: 10px; }
+}
+/* ほしいもの・コレクションは、ほかのカード詳細と同じく横並び */
+.deck-card-dialog .deck-dialog-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px; }
+.deck-card-dialog .deck-owned-control { grid-column: auto; }
+.deck-card-dialog .deck-owned-control p { white-space: nowrap; }
+.deck-card-dialog .deck-owned-count { flex-shrink: 0; }
+@media (min-width:769px) { .deck-card-dialog .deck-dialog-layout { grid-template-columns: 220px minmax(0, 1fr); gap: 20px; } #deck-dialog-image { max-height: 308px; } }

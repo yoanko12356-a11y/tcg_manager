@@ -911,13 +911,16 @@
     const title = el('div', 'deck-view-title'); title.append(el('h2', '', 'みんなのデッキ'), el('span', 'deck-view-owner', '「全体公開」にしたデッキが新しい順に並びます。'));
     head.append(title);
     const search = el('input', 'deck-public-search'); search.type = 'search'; search.placeholder = 'デッキ名・作った人で探す'; search.autocomplete = 'off';
-    const grid = el('div', 'deck-public-grid'), more = btn('さらに表示', 'share-secondary deck-public-more', () => load(true)); more.hidden = true;
-    box.append(head, search, grid, more);
-    let last = null, timer;
+    const grid = el('div', 'deck-public-grid');
+    box.append(head, search, grid);
+    let last = null, timer, turn = 0;
     async function load(append) {
+      const mine = append ? turn : ++turn; // an older search that answers late is ignored
+      window.TCGEndless.stop(grid);
       if (!append) { grid.replaceChildren(el('p', 'share-note', '読み込み中…')); last = null; }
       try {
         const rows = (await rpc('list_public_decks', { q: search.value.trim() || null, before: last })) || [];
+        if (mine !== turn) return;
         if (!append) grid.replaceChildren();
         if (!rows.length && !append) grid.append(el('p', 'share-note', '公開されているデッキはまだありません。'));
         rows.forEach(r => {
@@ -927,8 +930,12 @@
           b.append(img, text); grid.append(b);
         });
         if (rows.length) last = rows[rows.length - 1].updated_at;
-        more.hidden = rows.length < 30;
-      } catch (e) { grid.replaceChildren(el('p', 'share-note', friendly(e))); }
+        if (rows.length >= 30) window.TCGEndless.watch(grid, () => load(true));
+      } catch (e) {
+        if (mine !== turn) return;
+        if (!append) { grid.replaceChildren(el('p', 'share-note', friendly(e))); return; }
+        const retry = btn('続きを読み込めませんでした。もう一度', 'share-secondary', () => { retry.remove(); load(true); }); grid.append(retry);
+      }
     }
     search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => load(false), 250); });
     load(false);

@@ -326,16 +326,16 @@
   async function openList(g, m, wanted) {
     const { body, show, msg } = sheet('friend-collection', `${m.display_name} さんの${wanted ? 'ほしいものリスト' : 'コレクション'}`);
     const search = el('input', 'chat-picker-search friend-collection-search'); search.type = 'search'; search.placeholder = 'カード名で絞り込み'; search.setAttribute('aria-label', 'カード名で絞り込み');
-    const grid = el('div', 'friend-collection-grid'), info = el('p', 'share-note', '読み込み中…'), more = btn('さらに表示', 'share-secondary', () => { limit += 60; draw(); }); more.hidden = true;
-    body.append(search, info, grid, more); show();
-    let list = [], limit = 60;
+    const grid = el('div', 'friend-collection-grid'), info = el('p', 'share-note', '読み込み中…');
+    body.append(search, info, grid); show();
+    let list = [];
     try { list = Object.entries((await rpc(wanted ? 'member_wanted' : 'member_collection', { gid: g.id, member: m.user_id })) || {}).filter(e => Number(e[1]) > 0); }
     catch (e) { info.textContent = ''; msg(friendly(e), true); return; }
     list.sort((a, b) => a[0].localeCompare(b[0], 'ja'));
     function draw() {
       const q = normalizeQuery(search.value), hits = list.filter(([name]) => !q || normalizeQuery(name).includes(q));
-      info.textContent = list.length ? `${hits.length}種` + (wanted ? '（枚数はほしい枚数）' : '') : 'まだカードが登録されていません。'; grid.replaceChildren(); more.hidden = hits.length <= limit;
-      hits.slice(0, limit).forEach(([name, count]) => {
+      info.textContent = list.length ? `${hits.length}種` + (wanted ? '（枚数はほしい枚数）' : '') : 'まだカードが登録されていません。';
+      window.TCGEndless.fill(grid, hits, ([name, count]) => {
         const tile = el('div', 'friend-collection-item');
         if (!wanted) tile.append(cardThumb({ name, count }), btn('これ欲しい', 'share-primary', () => want(g, m, name)));
         else {
@@ -343,10 +343,10 @@
           tile.append(cardThumb({ name, count }), el('small', 'friend-collection-held' + (held.count ? ' is-held' : ''), held.count ? `あなたの所持 ${held.count}枚` : '所持なし'),
             btn('持ってる', held.count ? 'share-primary' : 'share-secondary', () => have(g, m, name, held)));
         }
-        grid.append(tile);
+        return tile;
       });
     }
-    search.addEventListener('input', () => { limit = 60; draw(); }); draw();
+    search.addEventListener('input', draw); draw();
   }
   function want(g, m, name) {
     const f = friendOf(m.user_id), dm = f && groups().find(x => x.id === f.group_id), { body, show } = sheet('trade-want', `「${title(name)}」これ欲しい`);

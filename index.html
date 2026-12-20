@@ -812,9 +812,8 @@
             <label><input id="deck-unique" type="checkbox">同名カードをまとめる</label>
             <button id="deck-reset-filters" class="deck-secondary">条件をリセット</button>
           </div>
-          <div class="deck-search-meta"><span id="deck-search-count" role="status"></span><span>左へドラッグで追加</span></div>
+          <div class="deck-search-meta"><span id="deck-search-count" role="status"></span><span class="deck-search-hint">左へドラッグで追加</span><label class="deck-search-sort"><span class="deck-sr-only">検索結果の並べ替え</span><select id="deck-search-sort"><option value="release-new">発売日(新)</option><option value="release-old">発売日(古)</option><option value="cost-desc">コスト 高→低</option><option value="cost-asc">コスト 低→高</option><option value="power-desc">パワー 高→低</option><option value="power-asc">パワー 低→高</option></select></label></div>
           <div id="deck-search-results" class="deck-search-results"></div>
-          <button id="deck-search-more" class="deck-secondary deck-search-more" hidden>さらに表示</button>
         </aside>
       </div>
     </section>
@@ -838,6 +837,7 @@
   <script src="cloud.js"></script>
   <script src="card-faces.js"></script>
   <script src="lists-core.js"></script>
+  <script src="endless.js"></script>
   <script src="app.js"></script>
   <script src="deck-core.js"></script>
   <script src="sync-core.js"></script>

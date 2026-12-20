@@ -1994,8 +1994,6 @@ body.prices-off .card-price-info { display: none; }
 .chat-picker-civs { margin: 10px 0; }
 .chat-picker-civs .deck-civ-btn { width: calc((100% - 35px) / 8); height: 38px; }
 .chat-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; align-content: start; padding: 2px; margin-top: 6px; }
-.chat-picker-more { display: block; margin: 12px auto 4px; }
-.chat-picker-more[hidden] { display: none; }
 .chat-picker-tray { display: flex; flex-direction: column; gap: 4px; }
 .chat-picker-tray:empty { display: none; }
 .chat-picker-tray-title { font-size: .75rem; color: #475569; font-weight: 700; }
@@ -2230,8 +2228,6 @@ body.deck-view-open { overflow: hidden; }
 .deck-public-text { display: flex; flex-direction: column; min-width: 0; }
 .deck-public-text strong { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .deck-public-text small { font-size: .75rem; color: #64748b; }
-.deck-public-more { display: block; margin: 16px auto; }
-.deck-public-more[hidden] { display: none; }
 .chat-deck { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 10px 6px 6px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; cursor: pointer; font: inherit; color: inherit; text-align: left; max-width: 260px; }
 .chat-deck img { width: 40px; aspect-ratio: 63/88; object-fit: cover; border-radius: 3px; flex: none; }
 .chat-deck-text { display: flex; flex-direction: column; min-width: 0; }
@@ -2487,3 +2483,10 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
 .chat-deck-concept { margin-top: 3px; font-size: .76rem; line-height: 1.5; color: #334155; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .chat-deck-heroes { display: flex; gap: 4px; margin-top: 5px; }
 .chat-deck .chat-deck-heroes img { width: 30px; }
+
+/* ===== スマホ：カード詳細の画像を、文字が読める大きさに（縦長の端末に収まる範囲で横いっぱい） ===== */
+@media (max-width: 768px) {
+  .modal-content { width: 94%; padding: 44px 16px 20px; max-height: 88vh; max-height: 88dvh; }
+  .modal-close-btn { top: 4px; right: 12px; }
+  .modal-media .modal-card-image { width: min(100%, 340px, 46vh); width: min(100%, 340px, 46dvh); border-radius: 10px; }
+}

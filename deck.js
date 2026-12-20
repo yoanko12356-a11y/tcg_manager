@@ -5,7 +5,7 @@
   const C = window.TCGDeckCore;
   const $ = id => document.getElementById(id);
   let decks = [], draft = null, savedSignature = null, loadedVersion = null, selected = null;
-  let catalog = new Map(), limit = 60, queryTimer, storageError = '', activeDrag = null;
+  let catalog = new Map(), queryTimer, storageError = '', activeDrag = null;
   const CARD_BACK = 'images/card-back.svg'; // own design; replace the file to change it
   const DRAG_TYPE = 'application/x-tcg-deck-transfer';
   const civilizationIcons = [['光','light'],['水','water'],['火','fire'],['自然','nature'],['闇','dark'],['ゼロ','zero'],['多色','multi'],['単色','monochrome']];
@@ -763,20 +763,29 @@
       selectedCivs: [...$('deck-civ-filters').querySelectorAll('[aria-pressed="true"]')].map(b => b.dataset.civ),
       matchMode: $('deck-civ-match').value, costMin: number('cost-min'), costMax: number('cost-max'), powerMin: number('power-min'), powerMax: number('power-max') };
   }
+  // Order of the search results. A card with several faces sorts by its highest value going down and its lowest
+  // going up; cards without a value (no power, for example) come last either way. Ties: newest first.
+  const SEARCH_SORT_KEY = 'tcg_deck_search_sort_v1';
+  const faceValues = (card, field) => (card._faces || buildCardFaces(card)).map(f => parseInt(f[field], 10)).filter(n => !Number.isNaN(n));
+  const byId = (a, b) => Number(b.id || 0) - Number(a.id || 0);
+  const byValue = (field, down) => cards => cards.map(card => { const v = faceValues(card, field); return { card, v: v.length ? Math[down ? 'max' : 'min'](...v) : null }; })
+    .sort((a, b) => (a.v === null) - (b.v === null) || (down ? b.v - a.v : a.v - b.v) || byId(a.card, b.card)).map(x => x.card);
+  const SEARCH_SORTS = { 'release-new': cards => cards, 'release-old': cards => cards.slice().reverse(),
+    'cost-desc': byValue('cost', true), 'cost-asc': byValue('cost', false), 'power-desc': byValue('power', true), 'power-asc': byValue('power', false) };
   function renderSearch() {
     if (!draft) return;
-    const results = $('deck-search-results'); results.replaceChildren();
+    const results = $('deck-search-results'); window.TCGEndless?.stop(results); results.replaceChildren();
     if (!allCards.length) { $('deck-search-count').textContent = 'カードデータを読み込み中'; results.append(el('p', 'deck-search-empty', '読み込みが終わらない場合は、ページを再読み込みしてください。')); return; }
     const f = filters();
     if ((!Number.isNaN(f.costMin) && !Number.isNaN(f.costMax) && f.costMin > f.costMax) || (!Number.isNaN(f.powerMin) && !Number.isNaN(f.powerMax) && f.powerMin > f.powerMax)) {
-      $('deck-search-count').textContent = '範囲を確認してください'; results.append(el('p','deck-search-empty','下限が上限を超えています。')); $('deck-search-more').hidden = true; return;
+      $('deck-search-count').textContent = '範囲を確認してください'; results.append(el('p','deck-search-empty','下限が上限を超えています。')); return;
     }
-    let filtered = allCards.filter(card => matchesCardSearchFilters(card, f)).sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+    let filtered = allCards.filter(card => matchesCardSearchFilters(card, f)).sort(byId);
     if ($('deck-unique').checked) { const seen = new Set(); filtered = filtered.filter(card => { const name = C.title(card); if (seen.has(name)) return false; seen.add(name); return true; }); }
+    filtered = (SEARCH_SORTS[$('deck-search-sort').value] || SEARCH_SORTS['release-new'])(filtered);
     $('deck-search-count').textContent = `${filtered.length.toLocaleString()}件`;
-    $('deck-search-more').hidden = filtered.length <= limit;
     if (!filtered.length) results.append(el('p', 'deck-search-empty', '一致するカードがありません。'));
-    filtered.slice(0, limit).forEach(card => {
+    const tile = card => {
       const face = typeof matchedFaceIndex === 'function' ? matchedFaceIndex(card, f.normalizedKeywords) : 0; // the side that matched
       const faceName = (face && (card._faces[face] || {}).name) || C.title(card);
       const key = C.cardKey(card), item = el('div', 'deck-search-card'); item.dataset.cardKey = key;
@@ -790,11 +799,13 @@
         el('span', 'deck-search-qty', '0'),
         button('＋', 'deck-step-btn deck-step-plus', () => stepCard(key, 1), C.title(card) + 'を1枚増やす'));
       item.append(add, steps);
-      results.append(item);
-    });
-    updateSearchBadges();
+      return item;
+    };
+    if (!filtered.length) return;
+    if (window.TCGEndless) window.TCGEndless.fill(results, filtered, tile, { after: updateSearchBadges });
+    else { filtered.slice(0, 60).forEach(card => results.append(tile(card))); updateSearchBadges(); }
   }
-  function requestSearch() { limit = 60; clearTimeout(queryTimer); queryTimer = setTimeout(renderSearch, 160); }
+  function requestSearch() { clearTimeout(queryTimer); queryTimer = setTimeout(renderSearch, 160); }
   function setQuery(query) { $('deck-query').value = query; requestSearch(); }
   function indexCatalog() { catalog = new Map(allCards.map(card => [C.cardKey(card), card])); C.setTypeLookup(key => catalog.get(key)?.card_type); if (draft) { renderSearch(); renderEditor(); } else if (!$('deck-list-view').hidden) renderList(); }
   function init() {
@@ -829,9 +840,13 @@
       $('deck-sub-rows').replaceChildren(); addSubRow(false);
       $('search-input').value = ''; $('deck-unique').checked = false; $('deck-civ-match').value = 'or';
       $('deck-civ-filters').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed','false'));
-      limit = 60; renderSearch();
+      renderSearch();
     });
-    $('deck-search-more').addEventListener('click', () => { limit += 60; renderSearch(); });
+    try { const saved = localStorage.getItem(SEARCH_SORT_KEY); if (SEARCH_SORTS[saved]) $('deck-search-sort').value = saved; } catch (e) { /* newest first */ }
+    $('deck-search-sort').addEventListener('change', () => {
+      try { localStorage.setItem(SEARCH_SORT_KEY, $('deck-search-sort').value); } catch (e) { /* not remembered */ }
+      $('deck-search-results').scrollTop = 0; $('deck-search-results').scrollLeft = 0; renderSearch();
+    });
     $('deck-dialog-close').addEventListener('click', closeDialog);
     $('deck-card-dialog').addEventListener('close', () => { selected = null; });
     $('deck-card-dialog').addEventListener('click', e => { if (e.target === $('deck-card-dialog')) { const r = e.target.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDialog(); } });

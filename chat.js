@@ -461,7 +461,6 @@
     const tray = el('div', 'chat-picker-tray');
     const info = el('p', 'chat-picker-info'); info.setAttribute('role', 'status');
     const grid = el('div', 'chat-picker-grid');
-    const more = btn('さらに表示', 'deck-secondary chat-picker-more', () => { limit += 60; update(); });
     const foot = el('div', 'chat-picker-foot');
     const done = btn('', 'chat-send', () => { dialog.close(); if (opts.onDone) opts.onDone(picked.slice(0, max)); });
     foot.append(btn('キャンセル', 'chat-action', () => dialog.close()), done);
@@ -496,7 +495,7 @@
     }
     function update() {
       drawTray();
-      grid.replaceChildren(); more.hidden = true;
+      window.TCGEndless.stop(grid); grid.replaceChildren();
       if (!ready) { info.textContent = 'カードデータを読み込み中です。少し待ってから開き直してください。'; return; }
       const f = filters();
       const active = f.normalizedKeywords.length || f.slideConditions.length || f.selectedCivs.length || [f.costMin, f.costMax, f.powerMin, f.powerMax].some(n => !Number.isNaN(n));
@@ -505,8 +504,8 @@
       const seen = new Set();
       hits = hits.filter(card => { const k = unique.checked && !ownedOnly.checked ? (window.TCGDeckCore ? window.TCGDeckCore.title(card) : card.name) : cardInfo(card).key; if (seen.has(k)) return false; seen.add(k); return true; });
       info.textContent = hits.length ? `${hits.length.toLocaleString()}件` : '一致するカードがありません。';
-      hits.slice(0, limit).forEach(card => { const ci = cardInfo(card); grid.append(pickTile(ci, picked.some(p => p.key === ci.key))); });
-      more.hidden = hits.length <= limit;
+      // limit: how many are shown, kept when a pick redraws the list
+      window.TCGEndless.fill(grid, hits, card => { const ci = cardInfo(card); return pickTile(ci, picked.some(p => p.key === ci.key)); }, { shown: limit, count: n => { limit = n; } });
     }
     function request() { limit = 60; clearTimeout(timer); timer = setTimeout(update, 150); }
     function pickTile(ci, on) {
@@ -526,7 +525,7 @@
     }
     query.addEventListener('input', request);
     const body = el('div', 'chat-picker-body');
-    body.append(queryRow, civs, ownedBox, options, info, grid, more);
+    body.append(queryRow, civs, ownedBox, options, info, grid);
     dialog.append(head, tray, body, foot);
     update();
     dialog.showModal();

@@ -2783,6 +2783,7 @@ document.addEventListener("DOMContentLoaded", () => {
       );
     }
 
+    window.TCGEndless.stop(drawerResultsGrid);
     drawerResultsGrid.innerHTML = "";
 
     if (displayCards.length === 0) {
@@ -2790,9 +2791,8 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    const cardsToDisplay = displayCards.slice(0, 100);
-
-    cardsToDisplay.forEach(card => {
+    // 端まで来たら続きを足していく（endless.js）
+    window.TCGEndless.fill(drawerResultsGrid, displayCards, card => {
       const cardEl = document.createElement('div');
       cardEl.className = 'card-item draggable-card';
       cardEl.setAttribute('draggable', 'true');
@@ -2842,7 +2842,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
 
       updateCountBadge(cardEl, Number(userCollection[card.name]) || 0);
-      drawerResultsGrid.appendChild(cardEl);
+      return cardEl;
     });
   }
 
