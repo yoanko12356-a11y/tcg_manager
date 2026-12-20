@@ -455,6 +455,14 @@
   }
   function activeCount() { return chat.members.filter(m => !m.left_at).length; }
 
+  // Puts the messages in the list. Those that look the same as before stay untouched, so a read mark or a
+  // new message does not make cards and decks further up blink or jump.
+  function place(list, next) {
+    const old = new Map([...list.children].map(node => [node._sig, node])), keep = next.map(node => old.get(node._sig) || node), stay = new Set(keep);
+    [...list.children].forEach(node => { if (!stay.has(node)) node.remove(); });
+    let at = list.firstChild;
+    keep.forEach(node => { if (node === at) at = at.nextSibling; else list.insertBefore(node, at); });
+  }
   function draw(opts = {}) {
     if (!chat || !chat.root || !chat.root.isConnected) return;
     const list = chat.list, keep = !opts.stick && list ? list.scrollHeight - list.scrollTop : null, atBottom = nearBottom();
@@ -465,22 +473,25 @@
     chat.status.hidden = !chat.status.childNodes.length;
 
     // messages
-    list.replaceChildren();
-    if (chat.hasMore) list.append(btn(chat.loadingOlder ? '読み込み中…' : '以前のメッセージを表示', 'chat-older', loadOlder));
+    const back = window.TCGKeepImages?.(list); // loaded pictures stay, so nothing blinks
+    const next = [], add = (key, node) => { node._sig = key + node.outerHTML; next.push(node); };
+    if (chat.hasMore) add('more', btn(chat.loadingOlder ? '読み込み中…' : '以前のメッセージを表示', 'chat-older', loadOlder));
     const hide = hidesSuggestions(chat.gid), msgs = sorted().filter(m => !hide || !isSuggestion(m.body)), pend = outbox.filter(o => o.gid === chat.gid && o.owner === me);
-    if (!msgs.length && !pend.length) list.append(el('p', 'chat-empty', chat.loading ? '読み込み中…' : chat.loaded ? 'まだメッセージがありません。最初のメッセージを送ってみましょう。' : ''));
+    if (!msgs.length && !pend.length) add('', el('p', 'chat-empty', chat.loading ? '読み込み中…' : chat.loaded ? 'まだメッセージがありません。最初のメッセージを送ってみましょう。' : ''));
     let day = '';
     for (const m of msgs) {
-      if (dayKey(m.created_at) !== day) { day = dayKey(m.created_at); list.append(el('div', 'chat-day', dayText(m.created_at))); }
-      list.append(messageNode(m, null));
+      if (dayKey(m.created_at) !== day) { day = dayKey(m.created_at); add('day', el('div', 'chat-day', dayText(m.created_at))); }
+      add('m' + m.id, messageNode(m, null));
     }
     for (const p of pend) {
       const fake = { id: -1, sender_id: me, body: p.body, cards: p.cards, reply_to: p.reply || null, created_at: p.created };
-      if (dayKey(p.created) !== day) { day = dayKey(p.created); list.append(el('div', 'chat-day', dayText(p.created))); }
-      list.append(messageNode(fake, p));
+      if (dayKey(p.created) !== day) { day = dayKey(p.created); add('day', el('div', 'chat-day', dayText(p.created))); }
+      add('p' + p.cid, messageNode(fake, p));
     }
+    place(list, next);
+    back?.();
     if (opts.stick || (atBottom && keep !== null) || (opts.arrived && atBottom)) list.scrollTop = list.scrollHeight;
-    else if (keep !== null) list.scrollTop = list.scrollHeight - keep;
+    else if (keep !== null && Math.abs(list.scrollHeight - keep - list.scrollTop) > 1) list.scrollTop = list.scrollHeight - keep;
     chat.newPill.hidden = !(opts.arrived && !atBottom) && (chat.newPill.hidden || nearBottom());
 
     // composer
@@ -515,7 +526,7 @@
     const root = el('div', 'chat');
     const status = el('div', 'chat-status'); status.hidden = true;
     const list = el('div', 'chat-list'); list.setAttribute('role', 'log'); list.setAttribute('aria-live', 'polite');
-    list.addEventListener('scroll', () => { if (nearBottom()) { chat.newPill.hidden = true; markRead(); } if (list.scrollTop < 40 && chat.hasMore) loadOlder(); });
+    list.addEventListener('scroll', () => { if (list.isConnected) chat.pos = { top: list.scrollTop, end: nearBottom() }; if (nearBottom()) { chat.newPill.hidden = true; markRead(); } if (list.scrollTop < 40 && chat.hasMore) loadOlder(); });
     const newPill = btn('新着メッセージ ↓', 'chat-new-pill', () => { list.scrollTop = list.scrollHeight; newPill.hidden = true; markRead(); });
     newPill.hidden = true;
     const composer = el('div', 'chat-composer');
@@ -800,7 +811,14 @@
       return;
     }
     chat.members = group.members || chat.members; chat.can = opts.can;
-    build(container); later(() => { draw({ stick: true, composer: true }); takeQuote(); });
+    // The same chat again (the group screen was redrawn): the messages move over as they are, at the same place.
+    const { root, list, pos } = chat;
+    container.append(root);
+    later(() => {
+      if (!chat || chat.list !== list) return;
+      list.scrollTop = !pos || pos.end ? list.scrollHeight : pos.top;
+      draw({ composer: true }); takeQuote();
+    });
   }
   // The group screen attaches the container after mount() returns, so draw once it is on the page.
   function later(fn) { (window.requestAnimationFrame || setTimeout)(fn); }

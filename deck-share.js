@@ -723,7 +723,7 @@
       card.append(btn('閉じる', 'share-secondary', closeView));
       box.append(card); return;
     }
-    previews.set(code, Promise.resolve(row)); // the card in the chat follows what was just loaded
+    previewRows.set(code, row); previews.set(code, Promise.resolve(row)); // the card in the chat follows what was just loaded
     drawView(row);
   }
   // 「40枚＋超次元8枚」. Old rows and lists without the deck itself fall back to the stored total.
@@ -895,14 +895,11 @@
   }
 
   // ---------- chat card ----------
+  const previewRows = new Map(); // code → the deck, once loaded
   function chatPreview(code, suggestion) {
     const b = btn('', 'chat-deck', () => openView(code), suggestion ? '構築提案のデッキを開く' : '共有されたデッキを開く');
     const img = el('img'); img.alt = ''; const text = el('span', 'chat-deck-text');
-    text.append(el('strong', '', 'デッキ'), el('small', '', '読み込み中…'));
-    b.append(img, text);
-    let p = previews.get(code);
-    if (!p) { p = rpc('get_shared_deck', { deck_code: code }); previews.set(code, p); p.catch(() => previews.delete(code)); }
-    p.then(row => {
+    const fill = row => {
       if (row.cover_image) img.src = row.cover_image; else img.remove();
       text.replaceChildren(el('strong', '', row.name), el('small', '', suggestion ? 'タップでデッキを開く' : `${row.owner_name || '名前なし'}さん・${countText(row)}`));
       if (suggestion || !row.data) return;
@@ -914,6 +911,21 @@
         heroes.forEach(snap => { const h = el('img'); h.alt = C().shownTitle(snap); if (snap.image_url) h.src = snap.image_url; strip.append(h); });
         text.append(strip);
       }
+    };
+    text.append(el('strong', '', 'デッキ'), el('small', '', '読み込み中…'));
+    b.append(img, text);
+    const ready = previewRows.get(code); // seen before: drawn at once, without 「読み込み中…」
+    if (ready) { fill(ready); return b; }
+    let p = previews.get(code);
+    if (!p) { p = rpc('get_shared_deck', { deck_code: code }); previews.set(code, p); p.catch(() => previews.delete(code)); }
+    p.then(row => {
+      previewRows.set(code, row);
+      // The deck's card grows when it is filled in: the messages on screen stay where they are.
+      const list = b.closest('.chat-list'), end = list && list.scrollHeight - list.scrollTop - list.clientHeight, before = b.offsetHeight, html = b.outerHTML, msg = b.closest('.chat-msg');
+      const above = list && b.getBoundingClientRect().top < list.getBoundingClientRect().top;
+      fill(row);
+      if (msg && msg._sig) msg._sig = msg._sig.replace(html, () => b.outerHTML); // chat.js: this message is up to date
+      if (list && end < 80) list.scrollTop = list.scrollHeight; else if (above) list.scrollTop += b.offsetHeight - before;
     }, () => { img.remove(); text.replaceChildren(el('strong', '', 'デッキ'), el('small', '', '見られないデッキです')); });
     return b;
   }

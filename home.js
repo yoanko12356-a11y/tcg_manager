@@ -103,7 +103,7 @@
     }
   }
 
-  function renderGroups() {
+  function drawGroups() {
     const box = $('home-group-list'); if (!box) return;
     box.replaceChildren();
     const G = window.TCGGroups, st = G ? G.state() : null;
@@ -171,7 +171,10 @@
     if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}/${d.getDate()}`;
     return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
   }
-  function render() { renderCollection(renderDecks()); renderGroups(); window.TCGFriends?.renderHome(); }
+  // Loaded pictures are kept when a part is drawn again, so nothing blinks (keep-images.js).
+  function kept(box, draw) { const back = window.TCGKeepImages?.(box); draw(); back?.(); }
+  function render() { kept($('home-view'), () => { renderCollection(renderDecks()); drawGroups(); window.TCGFriends?.renderHome(); }); }
+  function renderGroups() { kept($('home-view'), drawGroups); }
 
   window.TCGHome = { render, byLatest, talkRow };
   document.addEventListener('tcg:cards-loaded', render);

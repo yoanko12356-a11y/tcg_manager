@@ -576,6 +576,11 @@ function matchesKeywordsByType(card, keywords, type = 'all') {
 }
 
 function renderSearchResults(filterText = "", reset = false) {
+  const back = window.TCGKeepImages?.(document.getElementById('search-results-grid'));
+  drawSearchResults(filterText, reset);
+  back?.();
+}
+function drawSearchResults(filterText, reset) {
   const container = document.getElementById("search-results-grid");
   if (!container) return;
 
@@ -1787,7 +1792,13 @@ function saveFavorite() {
 
 let userFavorite = JSON.parse(localStorage.getItem('tcg_favorite')) || {};
 
+// 描き直しても、読み込み済みのカード画像は使い回す（keep-images.js）
 function renderFavoriteCards() {
+  const back = window.TCGKeepImages?.(document.getElementById('favorite-results-grid'));
+  drawFavoriteCards();
+  back?.();
+}
+function drawFavoriteCards() {
   const container = document.getElementById("favorite-results-grid");
   if (!container) return;
 
@@ -2195,7 +2206,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
 
+// 描き直しても、読み込み済みのカード画像は使い回す（keep-images.js）
 function renderCollectionCards() {
+  const back = window.TCGKeepImages?.(document.getElementById('collection-results-grid'));
+  drawCollectionCards();
+  back?.();
+}
+function drawCollectionCards() {
   const container = document.getElementById("collection-results-grid");
   if (!container) return;
 
