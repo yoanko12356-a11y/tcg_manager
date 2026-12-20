@@ -616,11 +616,13 @@
     const reset = btn('条件をリセット', 'deck-secondary', () => {
       query.value = ''; subRows.replaceChildren(); addRow(false);
       [cost.min, cost.max, power.min, power.max].forEach(i => { i.value = ''; });
-      match.value = 'or'; unique.checked = true;
+      match.value = 'or'; unique.checked = true; if (typeFilter) typeFilter.reset();
       civs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false'));
       request();
     });
-    options.append(subHead, el('p', 'deck-sub-note', '枠どうしは「または」、1つの枠の中のスペース区切りは「かつ」で探します。'), subRows, cost.row, power.row, matchLabel, uniqueLabel, reset);
+    // 「カードタイプ」の欄は検索画面と同じもの（app.js）
+    const typeFilter = typeof createCardTypeFilter === 'function' ? createCardTypeFilter(request) : null;
+    options.append(subHead, el('p', 'deck-sub-note', '枠どうしは「または」、1つの枠の中のスペース区切りは「かつ」で探します。'), subRows, cost.row, power.row, ...(typeFilter ? [typeFilter.node] : []), matchLabel, uniqueLabel, reset);
     addRow(false);
 
     const tray = el('div', 'chat-picker-tray');
@@ -641,7 +643,8 @@
         normalizedKeywords: words(query.value),
         slideConditions: [...subRows.querySelectorAll('.deck-sub-row')].map(r => ({ type: r.querySelector('select').value || 'all', keywords: words(r.querySelector('input').value) })).filter(c => c.keywords.length),
         selectedCivs: [...civs.querySelectorAll('[aria-pressed="true"]')].map(b => b.dataset.civ),
-        matchMode: match.value, costMin: num(cost.min), costMax: num(cost.max), powerMin: num(power.min), powerMax: num(power.max)
+        matchMode: match.value, costMin: num(cost.min), costMax: num(cost.max), powerMin: num(power.min), powerMax: num(power.max),
+        ...(typeFilter ? typeFilter.get() : {})
       };
     }
     function drawTray() {
@@ -663,7 +666,7 @@
       window.TCGEndless.stop(grid); grid.replaceChildren();
       if (!ready) { info.textContent = 'カードデータを読み込み中です。少し待ってから開き直してください。'; return; }
       const f = filters();
-      const active = f.normalizedKeywords.length || f.slideConditions.length || f.selectedCivs.length || [f.costMin, f.costMax, f.powerMin, f.powerMax].some(n => !Number.isNaN(n));
+      const active = f.normalizedKeywords.length || f.slideConditions.length || f.selectedCivs.length || (f.cardTypes && f.cardTypes.length) || [f.costMin, f.costMax, f.powerMin, f.powerMax].some(n => !Number.isNaN(n));
       if (!active && !ownedOnly.checked) { info.textContent = `キーワードや文明で探して、カードを選んでください（最大${max}種類）。`; return; }
       let hits = allCards.filter(card => (!ownedOnly.checked || owned.has(card.name)) && matchesCardSearchFilters(card, f)).sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
       if (unique.checked && !ownedOnly.checked) hits = window.TCGVersions.unique(hits, allCards);

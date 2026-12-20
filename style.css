@@ -2552,3 +2552,13 @@ button.chat-quote { cursor: pointer; }
 .chat-msg.is-ready::after { background: #3f87a6; color: #fff; }
 .chat-msg.chat-flash .chat-bubble { animation: chat-flash 1.5s ease; }
 @keyframes chat-flash { 0%, 40% { box-shadow: 0 0 0 3px rgba(63, 135, 166, .55); } 100% { box-shadow: 0 0 0 3px rgba(63, 135, 166, 0); } }
+
+/* 検索の詳細条件：カードタイプ */
+.card-type-filter { display: flex; flex-direction: column; gap: 6px; }
+.card-type-filter-title { font-size: .85rem; font-weight: 700; color: #64748b; }
+.card-type-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.card-type-btn { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 4px 11px; font: inherit; font-size: .8rem; cursor: pointer; }
+.card-type-btn[aria-pressed="true"] { background: #3f87a6; border-color: #3f87a6; color: #fff; font-weight: 700; }
+.card-type-twinpact { display: flex; align-items: center; gap: 6px; font-size: .82rem; color: #475569; cursor: pointer; }
+.card-type-twinpact input { margin: 0; }
+.deck-filter-options .card-type-filter { margin: 8px 0; }

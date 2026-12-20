@@ -472,9 +472,69 @@ function matchesUnifiedSearch(card, keywords) {
 
 // --- 検索・フィルター・ランキング処理を統合したメイン関数 ---
 // Shared by the main card search and the deck editor. Does not read or change DOM state.
+// ---------- カードタイプの絞り込み（検索の詳細条件すべてで共通） ----------
+// 細かい種類（進化クリーチャー、デュエルメイト呪文など）はまとめて、名前に含まれる言葉で分ける。どれにも入らないものは「その他」。
+const CARD_TYPE_GROUPS = [['クリーチャー', /クリーチャー/], ['呪文', /呪文/], ['タマシード', /タマシード/], ['クロスギア', /クロスギア/],
+  ['オーラ', /オーラ/], ['フィールド', /フィールド/], ['城', /城/]];
+const CARD_TYPE_NAMES = [...CARD_TYPE_GROUPS.map(g => g[0]), 'その他'];
+let mainTypeFilter = null, drawerTypeFilter = null; // 画面ごとの欄（ページ末尾と、引き出しの準備で作る）
+function cardTypeList(card) {
+  const t = card && card.card_type;
+  return (Array.isArray(t) ? t.flat(Infinity) : t ? [t] : []).map(String).filter(Boolean);
+}
+// どの面かが当てはまるタイプ（ツインパクトなら「クリーチャー」と「呪文」の両方）
+function cardTypeGroups(card) {
+  if (!card._typeGroups) {
+    const groups = new Set();
+    cardTypeList(card).forEach(type => {
+      const hit = CARD_TYPE_GROUPS.filter(([, re]) => re.test(type));
+      if (hit.length) hit.forEach(([name]) => groups.add(name)); else groups.add('その他');
+    });
+    card._typeGroups = groups;
+  }
+  return card._typeGroups;
+}
+// ツインパクト：1枚の表に2つ（以上）の面があるカード。名前が「A / B」になる。裏面のあるカード（サイキックなど）は別。
+function isTwinpactCard(card) {
+  if (card._twinpact === undefined) {
+    const types = cardTypeList(card), name = String(card.name || '').split(/[(（]/)[0];
+    card._twinpact = types.length > 1 && name.includes('/') && !types.some(t => /サイキック|ドラグハート|禁断|零龍/.test(t));
+  }
+  return card._twinpact;
+}
+// cardTypes: 選んだタイプ（どれかに当てはまればOK）。twinpact: false ならツインパクトは出さない。
+function matchesCardTypeFilter(card, cardTypes = [], twinpact = true) {
+  if (!twinpact && isTwinpactCard(card)) return false;
+  if (!cardTypes.length) return true;
+  const groups = cardTypeGroups(card);
+  return cardTypes.some(type => groups.has(type));
+}
+// 詳細条件に入れる「カードタイプ」の欄。onChange は押すたびに呼ばれる。
+function createCardTypeFilter(onChange) {
+  const box = document.createElement('div'); box.className = 'card-type-filter';
+  const title = document.createElement('span'); title.className = 'card-type-filter-title'; title.textContent = 'カードタイプ';
+  const buttons = document.createElement('div'); buttons.className = 'card-type-buttons';
+  CARD_TYPE_NAMES.forEach(name => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'card-type-btn'; b.textContent = name; b.dataset.type = name;
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', () => { b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); onChange(); });
+    buttons.append(b);
+  });
+  const twinLabel = document.createElement('label'); twinLabel.className = 'card-type-twinpact';
+  const twin = document.createElement('input'); twin.type = 'checkbox'; twin.checked = true; twin.addEventListener('change', onChange);
+  twinLabel.append(twin, document.createTextNode('ツインパクトを含める'));
+  box.append(title, buttons, twinLabel);
+  return {
+    node: box,
+    get: () => ({ cardTypes: [...buttons.querySelectorAll('[aria-pressed="true"]')].map(b => b.dataset.type), twinpact: twin.checked }),
+    reset: () => { buttons.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false')); twin.checked = true; }
+  };
+}
+
 function matchesCardSearchFilters(card, filters = {}) {
   const { normalizedKeywords = [], subQueryKeywords = [], slideConditions = [], selectedCivs = [],
-    matchMode = 'or', powerMin = NaN, powerMax = NaN, costMin = NaN, costMax = NaN } = filters;
+    matchMode = 'or', powerMin = NaN, powerMax = NaN, costMin = NaN, costMax = NaN, cardTypes = [], twinpact = true } = filters;
+  if (!matchesCardTypeFilter(card, cardTypes, twinpact)) return false;
   if (!matchesUnifiedSearch(card, normalizedKeywords) || !matchesUnifiedSearch(card, subQueryKeywords)) return false;
   // 追加キーワードは枠ごとに「または」、枠内のスペース区切りは「かつ」
   if (slideConditions.length && !slideConditions.some(cond => matchesKeywordsByType(card, cond.keywords, cond.type))) return false;
@@ -571,7 +631,7 @@ const slideConditions =
  const filtered = allCards.filter(card => matchesCardSearchFilters(card, {
     normalizedKeywords, subQueryKeywords, slideConditions, selectedCivs,
     matchMode: document.getElementById('civMatchMode')?.value || 'or',
-    powerMin, powerMax, costMin, costMax
+    powerMin, powerMax, costMin, costMax, ...(mainTypeFilter ? mainTypeFilter.get() : {})
   }));
 
   // ▼▼▼ 【ここに入れる！】 ▼▼▼
@@ -1711,6 +1771,7 @@ function bindSubSearchRowEvents(row) {
 
       // 文明ボタンのアクティブも全部外す
       document.querySelectorAll('#search-view .civ-btn').forEach(b => b.classList.remove('active'));
+      if (mainTypeFilter) mainTypeFilter.reset();
 
       switchView('search');
       renderSearchResults("", true); // 空文字を渡して全カードを再表示！
@@ -2264,6 +2325,13 @@ document.addEventListener("DOMContentLoaded", () => {
   if (drawerSearchInput) {
     drawerSearchInput.addEventListener('input', renderDrawerSearchResults);
   }
+  // 詳細条件の「カードタイプ」（文明の条件の上）
+  const drawerCivSection = document.getElementById('drawer-civMatchMode')?.closest('.margin-bottom-16');
+  if (drawerCivSection && !drawerTypeFilter) {
+    drawerTypeFilter = createCardTypeFilter(() => renderDrawerSearchResults());
+    drawerTypeFilter.node.classList.add('margin-bottom-16');
+    drawerCivSection.before(drawerTypeFilter.node);
+  }
 
   const drawerCivButtons = document.querySelectorAll('.drawer-civ-btn');
   drawerCivButtons.forEach(button => {
@@ -2440,6 +2508,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (drawerCivMatchMode) {
         drawerCivMatchMode.value = "or";
       }
+      if (drawerTypeFilter) drawerTypeFilter.reset();
 
       // 検索結果を再描画
       renderDrawerSearchResults();
@@ -2566,6 +2635,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const filtered = allCards.filter(card => {
       // カードを探す画面と同じ判定（言葉ごとに名前・型番・種族・テキストのどれかに当たればOK）
       if (!matchesUnifiedSearch(card, normalizedKeywords)) return false;
+      if (drawerTypeFilter) { const t = drawerTypeFilter.get(); if (!matchesCardTypeFilter(card, t.cardTypes, t.twinpact)) return false; }
 
       // 2. 文明フィルターの判定
       if (drawerSelectedCivs.length > 0) {
@@ -3233,4 +3303,20 @@ function showCollectionSwipeNote(text) {
     anchor.after(btn);
   });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach); else attach();
+})();
+
+// カードを探す画面の詳細条件に「カードタイプ」を入れる（文明の条件の上）。
+(() => {
+  const setup = () => {
+    const place = (selectId, onChange) => {
+      const section = document.getElementById(selectId)?.closest('.margin-bottom-16');
+      if (!section) return null;
+      const filter = createCardTypeFilter(onChange);
+      filter.node.classList.add('margin-bottom-16');
+      section.before(filter.node);
+      return filter;
+    };
+    mainTypeFilter = place('civMatchMode', () => renderSearchResults(document.getElementById('search-input')?.value || '', true));
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup); else setup();
 })();

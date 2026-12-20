@@ -884,6 +884,7 @@
     row.append(type, input, remove); $('deck-sub-rows').append(row);
     if (focus) input.focus();
   }
+  let typeFilter = null;
   function filters() {
     const number = id => $('deck-' + id).value === '' ? NaN : parseInt($('deck-' + id).value, 10);
     const keywords = s => s.trim().split(/\s+/).map(normalizeQuery).filter(Boolean);
@@ -891,7 +892,8 @@
       type: row.querySelector('.deck-sub-type').value || 'all', keywords: keywords(row.querySelector('.deck-sub-input').value) })).filter(c => c.keywords.length);
     return { normalizedKeywords: keywords($('deck-query').value), slideConditions,
       selectedCivs: [...$('deck-civ-filters').querySelectorAll('[aria-pressed="true"]')].map(b => b.dataset.civ),
-      matchMode: $('deck-civ-match').value, costMin: number('cost-min'), costMax: number('cost-max'), powerMin: number('power-min'), powerMax: number('power-max') };
+      matchMode: $('deck-civ-match').value, costMin: number('cost-min'), costMax: number('cost-max'), powerMin: number('power-min'), powerMax: number('power-max'),
+      ...(typeFilter ? typeFilter.get() : {}) };
   }
   // Order of the search results. A card with several faces sorts by its highest value going down and its lowest
   // going up; cards without a value (no power, for example) come last either way. Ties: newest first.
@@ -966,7 +968,13 @@
     phoneQuery?.addEventListener?.('change', placeCatalog);
     ['query','cost-min','cost-max','power-min','power-max'].forEach(name => $('deck-'+name).addEventListener('input', () => { if (name === 'query') $('search-input').value = $('deck-query').value; requestSearch(); }));
     ['civ-match','unique'].forEach(name => $('deck-'+name).addEventListener('change', requestSearch));
+    // 詳細条件の「カードタイプ」（文明の条件の上）
+    if (typeof createCardTypeFilter === 'function') {
+      typeFilter = createCardTypeFilter(requestSearch);
+      $('deck-civ-match').closest('label').before(typeFilter.node);
+    }
     $('deck-reset-filters').addEventListener('click', () => {
+      typeFilter?.reset();
       ['query','cost-min','cost-max','power-min','power-max'].forEach(name => $('deck-'+name).value = '');
       $('deck-sub-rows').replaceChildren(); addSubRow(false);
       $('search-input').value = ''; $('deck-unique').checked = false; $('deck-civ-match').value = 'or';
