@@ -809,7 +809,7 @@
         loaded: false, loading: false, loadingOlder: false, error: '', notice: '', draft: '', attach: [], openActions: null, connection: 'ok',
         reply: null, quoted: new Map() };
       Object.assign(chat, drafts.get(group.id)); drafts.delete(group.id);
-      build(container); later(() => { draw({ stick: true, composer: true }); takeQuote(); });
+      build(container); later(() => { draw({ stick: true, composer: true }); takeQuote(); tellViewing(); });
       refresh(); subscribe().catch(() => { chat && (chat.connection = 'lost'); });
       return;
     }
@@ -823,18 +823,42 @@
       draw({ composer: true }); takeQuote();
     });
   }
+  // While this chat is on the screen the server is told, so that its messages do not notify me (supabase/016_chat_viewing.sql).
+  let told = null, toldAt = 0, canTell = true;
+  function onScreen() {
+    if (!me || !chat || !chat.root || !chat.root.offsetParent || document.visibilityState !== 'visible') return null;
+    // On a computer the window can be visible behind another one; then notifications are still wanted.
+    if (window.matchMedia && !window.matchMedia('(pointer: coarse)').matches && !document.hasFocus()) return null;
+    return chat.gid;
+  }
+  async function tell(gid, viewing) {
+    try {
+      const c = await client(), { error } = await c.rpc('set_chat_viewing', { gid, viewing });
+      if (error && /schema cache|does not exist|PGRST202/i.test(String(error.message) + error.code)) canTell = false;
+    } catch (e) { /* counts for 40 seconds only, so nothing to repair */ }
+  }
+  function tellViewing() {
+    const now = onScreen();
+    if (!canTell || (now === told && (!now || Date.now() - toldAt < 25000))) return;
+    const before = told; told = now; toldAt = Date.now();
+    if (before && before !== now) tell(before, false);
+    if (now) tell(now, true);
+  }
+  setInterval(tellViewing, 3000);
+  ['focus', 'blur', 'pagehide'].forEach(type => window.addEventListener(type, tellViewing));
+  document.addEventListener('visibilitychange', tellViewing);
   // The group screen attaches the container after mount() returns, so draw once it is on the page.
   function later(fn) { (window.requestAnimationFrame || setTimeout)(fn); }
   function close() {
     if (chat && (chat.draft || chat.attach.length || chat.reply)) drafts.set(chat.gid, { draft: chat.draft, attach: chat.attach, reply: chat.reply });
     if (chat && chat.channel && chat.channelClient) chat.channelClient.removeChannel(chat.channel);
-    chat = null;
+    chat = null; tellViewing();
   }
 
   document.addEventListener('tcg:auth', e => {
     const id = e.detail && e.detail.user ? e.detail.user.id : null;
     if (id === me) return;
-    close(); drafts.clear(); unwatch(); me = id;
+    close(); drafts.clear(); unwatch(); me = id; told = null;
     if (me) { refreshUnread(); watch().catch(() => {}); }
   });
   document.addEventListener('visibilitychange', () => {
