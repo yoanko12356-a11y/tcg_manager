@@ -102,11 +102,24 @@
   function count(deck, key) { return deck.cards.filter(c => c.cardKey === key).length; }
   function add(deck, card) {
     const key = cardKey(card), copy = { id: id(), cardKey: key };
-    deck.cardSnapshots[key] = snapshot(card);
+    deck.cardSnapshots[key] = withFace(snapshot(card), faceOf(deck, key));
     deck.cards.push(copy);
     deck.layout.order.push(copy.id);
     return copy;
   }
+  // The side a double-sided card is shown with in this deck (ドギラゴンX rather than its front). It is kept in the
+  // snapshot, whose image_url becomes that side, so lists, covers and shared decks show it too. null = the front.
+  function faceOf(deck, key) {
+    const s = (deck.cardSnapshots || {})[key];
+    return s && s.face ? { index: s.face, image: s.image_url, name: s.face_name || '' } : null;
+  }
+  function withFace(snap, face) { return face ? { ...snap, face: face.index, face_name: face.name || '', image_url: face.image } : snap; }
+  function setFace(deck, card, face) {
+    const key = cardKey(card);
+    if (count(deck, key)) deck.cardSnapshots[key] = withFace(snapshot(card), face);
+  }
+  // Name to show for a card of the deck: the side's own name, or the card's.
+  function shownTitle(snap) { return (snap && snap.face && snap.face_name) || title(snap || {}); }
   function remove(deck, copyId) {
     const copy = deck.cards.find(c => c.id === copyId);
     if (!copy) return;
@@ -236,6 +249,11 @@
         while (have < want) { const copyId = spare.length ? spare.shift().id : id(); out.cards.push({ id: copyId, cardKey: key }); out.layout.order.push(copyId); have++; }
       }
     }
+    // The side shown: my change wins only if I changed it.
+    for (const key of Object.keys(out.cardSnapshots)) {
+      const mySnap = (mine.cardSnapshots || {})[key], my = faceOf(mine, key);
+      if (mySnap && (base.cardSnapshots || {})[key] && !same(my, faceOf(base, key))) out.cardSnapshots[key] = mySnap;
+    }
     const pick = field => (same(mine[field], base[field]) ? theirs[field] : mine[field]);
     for (const field of ['name', 'sort', 'format', 'concept']) if (pick(field) !== undefined) out[field] = pick(field);
     const present = k => out.cards.some(c => c.cardKey === k);
@@ -269,5 +287,5 @@
     return parts.join('、');
   }
 
-  return { STORAGE_KEY, id, cardKey, title, cost, snapshot, create, clone, count, add, remove, setQuantity, orderedCopies, heroes, isHero, toggleHero, ZONES, zoneOfTypes, setTypeLookup, zoneOf, zoneCopies, zones, setLimits, addProblem, deckSize, saveProblem, ruleIssues, CONCEPT_MAX, NOTE_MAX, concept, setConcept, heroNote, setHeroNote, status, cover, validate, read, write, merge, changes, describeChange };
+  return { STORAGE_KEY, id, cardKey, title, cost, snapshot, create, clone, count, add, faceOf, setFace, shownTitle, remove, setQuantity, orderedCopies, heroes, isHero, toggleHero, ZONES, zoneOfTypes, setTypeLookup, zoneOf, zoneCopies, zones, setLimits, addProblem, deckSize, saveProblem, ruleIssues, CONCEPT_MAX, NOTE_MAX, concept, setConcept, heroNote, setHeroNote, status, cover, validate, read, write, merge, changes, describeChange };
 });

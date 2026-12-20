@@ -23,6 +23,15 @@
     return b;
   }
   // fallback: a card whose front is shown when the image does not load (used for back faces).
+  // A card of the open deck as it is shown there: the chosen side of a double-sided card, else the card.
+  function deckImage(key) {
+    const card = resolved(key), face = C.faceOf(draft, key);
+    return image(face ? { name: card.name, image_url: face.image } : card, '', face ? card : null);
+  }
+  const deckTitle = key => C.faceOf(draft, key)?.name || C.title(resolved(key));
+  function faceFor(card, index) {
+    return index && window.TCGCardFaces?.isDouble(card) ? { index, image: window.TCGCardFaces.faceImage(card, index), name: ((card._faces || buildCardFaces(card))[index] || {}).name || '' } : null;
+  }
   function image(card, cls = '', fallback = null) {
     const img = el('img', cls);
     img.alt = C.title(card);
@@ -31,7 +40,7 @@
     if (card.image_url || card.image || card.img) img.src = card.image_url || card.image || card.img;
     else img.classList.add('deck-image-missing');
     img.addEventListener('error', () => {
-      if (fallback) { img.src = fallback.image_url || ''; return; }
+      if (fallback) { img.src = fallback.image_url || ''; img.dataset.front = '1'; return; }
       img.removeAttribute('src'); img.classList.add('deck-image-missing');
     }, { once: true });
     return img;
@@ -199,7 +208,7 @@
       const card = deck.cardSnapshots[key] || {}, row = el('div', 'deck-hero-note');
       const pic = image(card); pic.alt = ''; const holder = el('div', 'deck-hero-note-card'); holder.append(pic);
       const text = el('textarea', 'deck-hero-note-text'); text.rows = 2; text.maxLength = C.NOTE_MAX;
-      text.placeholder = `${C.title(card)}の採用理由`; text.setAttribute('aria-label', `${C.title(card)}の採用理由`); text.value = C.heroNote(deck, key);
+      text.placeholder = `${C.shownTitle(card)}の採用理由`; text.setAttribute('aria-label', `${C.shownTitle(card)}の採用理由`); text.value = C.heroNote(deck, key);
       notes.push([key, text]); row.append(holder, text); body.append(row);
     }
     const msg = el('p', 'share-msg'); msg.setAttribute('role', 'status');
@@ -300,20 +309,23 @@
     // アドバンス: 超次元 / 超GR cards sit in their own zones, which appear only while they hold a card.
     const heroShown = new Set(), used = C.zones(draft), ordered = C.orderedCopies(draft), unowned = unownedCopies(ordered);
     for (const zone of used) {
-    if (zone.id !== 'main') {
-      const head = el('p', 'deck-zone-head', zone.label); head.dataset.zone = zone.id;
-      head.append(el('span', 'deck-zone-count' + (zone.max && zone.count > zone.max ? ' is-over' : ''), zone.max ? `${zone.count}/${zone.max}` : `${zone.count}`));
+    // With other zones in use the main deck gets a heading too, so it is clear where each one starts.
+    if (used.length > 1) {
+      const main = zone.id === 'main', max = main ? state.max : zone.max;
+      const head = el('p', 'deck-zone-head', main ? 'メインデッキ' : zone.label); head.dataset.zone = zone.id;
+      head.append(el('span', 'deck-zone-count' + (max && zone.count > max ? ' is-over' : ''), max ? `${zone.count}/${max}` : `${zone.count}`));
       grid.append(head);
+      if (main && !zone.count) grid.append(el('p', 'deck-zone-empty', 'まだカードがありません。カードを追加すると、ここに入ります。'));
     }
     for (const copy of ordered.filter(c => C.zoneOf(draft, c.cardKey) === zone.id)) {
-      const card = resolved(copy.cardKey), tile = el('div', 'deck-copy'); tile.dataset.copyId = copy.id; tile.dataset.cardKey = copy.cardKey;
-      const open = button('', 'deck-copy-open', () => showCard(copy.cardKey), C.title(card) + 'の詳細を表示');
-      open.append(image(card));
+      const tile = el('div', 'deck-copy'); tile.dataset.copyId = copy.id; tile.dataset.cardKey = copy.cardKey;
+      const open = button('', 'deck-copy-open', () => showDeckCard(copy.cardKey), deckTitle(copy.cardKey) + 'の詳細を表示');
+      open.append(deckImage(copy.cardKey));
       if (C.isHero(draft, copy.cardKey) && !heroShown.has(copy.cardKey)) {
         heroShown.add(copy.cardKey);
         const badge = el('span', 'deck-hero-badge', '★'); badge.title = '主役'; open.append(badge);
       }
-      if (unowned.has(copy.id)) { tile.classList.add('is-unowned'); open.append(el('span', 'deck-unowned-badge', '未所持')); open.setAttribute('aria-label', C.title(card) + '（未所持）の詳細を表示'); }
+      if (unowned.has(copy.id)) { tile.classList.add('is-unowned'); open.append(el('span', 'deck-unowned-badge', '未所持')); open.setAttribute('aria-label', deckTitle(copy.cardKey) + '（未所持）の詳細を表示'); }
       // 指では長押し＋上下スワイプで増減（下の setupDeckSwipe）。マウスのドラッグは今まで通り。
       makeDraggable(open, { kind: 'deck', copyId: copy.id, deckId: draft.id }, { touch: false });
       tile.append(open);
@@ -351,7 +363,7 @@
   // The boxes are rebuilt only when the heroes change, so typing is never interrupted by a redraw.
   let notesFor = null;
   function renderNotes() {
-    const box = $('deck-notes-body'), keys = C.heroes(draft), sign = draft.id + '|' + keys.join('|');
+    const box = $('deck-notes-body'), keys = C.heroes(draft), sign = draft.id + '|' + keys.map(k => k + ':' + (C.faceOf(draft, k)?.index || 0)).join('|');
     const conceptBox = $('deck-concept');
     if (document.activeElement !== conceptBox) conceptBox.value = C.concept(draft);
     if (notesFor !== sign) {
@@ -359,10 +371,10 @@
       const list = $('deck-hero-notes'); list.replaceChildren();
       if (!keys.length) list.append(el('p', 'deck-notes-empty', 'カード詳細の☆で主役にすると、そのカードの採用理由をここに書けます。'));
       for (const key of keys) {
-        const card = resolved(key), row = el('div', 'deck-hero-note');
-        const open = button('', 'deck-hero-note-card', () => showCard(key), C.title(card) + 'の詳細を表示'); open.append(image(card));
+        const name = deckTitle(key), row = el('div', 'deck-hero-note');
+        const open = button('', 'deck-hero-note-card', () => showDeckCard(key), name + 'の詳細を表示'); open.append(deckImage(key));
         const text = el('textarea', 'deck-hero-note-text'); text.rows = 2; text.maxLength = C.NOTE_MAX; text.dataset.heroKey = key;
-        text.placeholder = `${C.title(card)}の採用理由`; text.setAttribute('aria-label', `${C.title(card)}の採用理由`);
+        text.placeholder = `${name}の採用理由`; text.setAttribute('aria-label', `${name}の採用理由`);
         text.value = C.heroNote(draft, key);
         text.addEventListener('input', () => { if (!draft) return; C.setHeroNote(draft, key, text.value); updateSaveState(); });
         row.append(open, text); list.append(row);
@@ -526,7 +538,7 @@
     const card = data?.kind === 'catalog' ? catalog.get(data.key) : null;
     const problem = card && draft && C.addProblem(draft, card);
     if (problem) { feedback(problem, true); return; }
-    if (card && draft) { C.add(draft, card); renderEditor(); feedback(C.title(card) + 'を1枚追加しました。' + wantIfUnowned(card)); }
+    if (card && draft) { C.add(draft, card); if (data.face) C.setFace(draft, card, faceFor(card, data.face)); renderEditor(); feedback(deckTitle(data.key) + 'を1枚追加しました。' + wantIfUnowned(card)); }
   }
   // 未所持カードモード: while it is on, adding a card also puts the copies I am missing on the wanted list.
   const UNOWNED_KEY = 'tcg_deck_unowned_mode_v1';
@@ -557,17 +569,29 @@
       return data && data.deckId === draft.id ? data : null;
     } catch { return null; }
   }
+  const showDeckCard = key => showCard(key, C.faceOf(draft, key)?.index);
+  let shownFace = 0; // the side the dialog is showing
   function showCard(key, startFace) {
-    selected = key;
+    selected = key; shownFace = 0;
     const card = resolved(key), dialog = $('deck-card-dialog');
     $('deck-dialog-title').textContent = C.title(card);
     $('deck-dialog-code').textContent = C.snapshot(card).product_code;
     const img = $('deck-dialog-image'); img.src = card.image_url || card.image || card.img || ''; img.alt = C.title(card);
     showFaceInfo(card, null);
     // Turning the card over also switches the name, civilization, specs and text to the side shown.
-    window.TCGCardFaces?.attach(img, catalog.get(key) || card, { start: startFace || 0, onFace: i => { if (selected === key) showFaceInfo(card, i); } });
+    window.TCGCardFaces?.attach(img, catalog.get(key) || card, { start: startFace || 0, onFace: i => { if (selected === key) { shownFace = i || 0; showFaceInfo(card, i); refreshFaceButton(); } } });
     refreshQuantity();
     if (!dialog.open) dialog.showModal();
+  }
+  // 「この面をデッキに表示」: for a double-sided card in the deck, while another side than the deck's is showing.
+  function refreshFaceButton() {
+    const card = draft && selected && resolved(selected), b = $('deck-use-face');
+    b.hidden = !card || !C.count(draft, selected) || !window.TCGCardFaces?.isDouble(card) || shownFace === (C.faceOf(draft, selected)?.index || 0);
+  }
+  function applyShownFace() {
+    const card = draft && selected && resolved(selected); if (!card) return;
+    C.setFace(draft, card, faceFor(card, shownFace)); renderEditor(); refreshFaceButton();
+    feedback(`デッキに「${deckTitle(selected)}」の面で表示します。`);
   }
   // index: the side being shown; null shows every face together (twinpacts, one-sided cards).
   function showFaceInfo(card, index) {
@@ -601,7 +625,7 @@
     $('deck-set-cover').textContent = active ? '★' : '☆';
     $('deck-set-cover').title = n === 0 ? 'デッキに採用すると主役に設定できます' : active ? '主役から外す' : '主役に設定';
     $('deck-set-cover').setAttribute('aria-pressed', String(active));
-    refreshOwned();
+    refreshFaceButton(); refreshOwned();
   }
   // Collection/favorite live in app.js (keyed by full card name). They are absent in the minimal test host.
   function ownedStores() {
@@ -651,16 +675,17 @@
     const card = resolved(selected);
     const extra = n - C.count(draft, selected), more = extra > 0, problem = more && C.addProblem(draft, card, extra);
     if (problem) { feedback(problem, true); refreshQuantity(); return; }
-    try { C.setQuantity(draft, card, n); const note = more ? wantIfUnowned(card) : ''; renderEditor(); refreshQuantity(); feedback(C.title(card) + 'の採用枚数を変更しました。' + note); }
+    const fresh = more && !C.count(draft, selected); // first copy: the side that is showing
+    try { C.setQuantity(draft, card, n); if (fresh) C.setFace(draft, card, faceFor(card, shownFace)); const note = more ? wantIfUnowned(card) : ''; renderEditor(); refreshQuantity(); feedback(C.title(card) + 'の採用枚数を変更しました。' + note); }
     catch (e) { feedback(e.message, true); refreshQuantity(); }
   }
-  function stepCard(key, delta) {
+  function stepCard(key, delta, face) {
     if (!draft) return;
     const card = catalog.get(key) || resolved(key), n = C.count(draft, key) + delta;
     if (!card || n < 0) return;
     const problem = delta > 0 && C.addProblem(draft, card, delta);
     if (problem) { feedback(problem, true); return; }
-    try { C.setQuantity(draft, card, n); renderEditor(); feedback(`${C.title(card)}：${n}枚` + (delta > 0 && wantIfUnowned(card) || '').replace(/^(?=.)/, '。')); }
+    try { C.setQuantity(draft, card, n); if (delta > 0 && face) C.setFace(draft, card, faceFor(card, face)); renderEditor(); feedback(`${n ? deckTitle(key) : C.title(card)}：${n}枚` + (delta > 0 && wantIfUnowned(card) || '').replace(/^(?=.)/, '。')); }
     catch (e) { feedback(e.message, true); }
   }
   const CIV_ORDER = ['光', '水', '闇', '火', '自然', 'ゼロ'];
@@ -797,14 +822,15 @@
       const faceName = (face && (card._faces[face] || {}).name) || C.title(card);
       const key = C.cardKey(card), item = el('div', 'deck-search-card'); item.dataset.cardKey = key;
       const add = button('', 'deck-search-add', () => showCard(key, face), faceName + 'の詳細を表示');
-      makeDraggable(add, { kind: 'catalog', key });
-      add.append(image(face ? { name: card.name, image_url: window.TCGCardFaces.faceImage(card, face) } : card, '', face ? card : null),
+      makeDraggable(add, { kind: 'catalog', key, face });
+      const pic = image(face ? { name: card.name, image_url: window.TCGCardFaces.faceImage(card, face) } : card, '', face ? card : null);
+      add.append(pic,
         el('span', 'deck-search-code', C.snapshot(card).product_code), el('span', 'deck-search-name', faceName));
       // Steppers are shown only on narrow screens, where dragging between stacked panes is impractical.
       const steps = el('div', 'deck-search-steps');
       steps.append(button('−', 'deck-step-btn deck-step-minus', () => stepCard(key, -1), C.title(card) + 'を1枚減らす'),
         el('span', 'deck-search-qty', '0'),
-        button('＋', 'deck-step-btn deck-step-plus', () => stepCard(key, 1), C.title(card) + 'を1枚増やす'));
+        button('＋', 'deck-step-btn deck-step-plus', () => stepCard(key, 1, pic.dataset.front ? 0 : face), C.title(card) + 'を1枚増やす'));
       item.append(add, steps);
       return item;
     };
@@ -857,6 +883,7 @@
     $('deck-dialog-close').addEventListener('click', closeDialog);
     $('deck-card-dialog').addEventListener('close', () => { selected = null; });
     $('deck-card-dialog').addEventListener('click', e => { if (e.target === $('deck-card-dialog')) { const r = e.target.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDialog(); } });
+    $('deck-use-face').addEventListener('click', applyShownFace);
     $('deck-quantity-minus').addEventListener('click', () => changeQuantity(C.count(draft, selected) - 1));
     $('deck-quantity-plus').addEventListener('click', () => changeQuantity(C.count(draft, selected) + 1));
     $('deck-quantity').addEventListener('change', e => changeQuantity(e.target.value === '' ? NaN : Number(e.target.value)));
@@ -974,7 +1001,7 @@
   }
   function openStored(id) { const deck = (loadStore(), decks.find(d => d.id === id)); if (deck) { switchView('deck'); openEditor(deck); } return Boolean(deck); }
   window.TCGDeckUI = { beforeNavigation, openList, isEditing: () => Boolean(draft), setQuery, openDeck, createDeck, createDeckWith, renderList: () => { if (!draft && !$('deck-list-view').hidden) renderList(); },
-    current: () => (draft ? C.clone(draft) : null), isDirty, save, replaceStored, applyMerged, editDraft, setSuggestionCount, setSuggestOpen, showCard: key => { if (draft) showCard(key); }, hasCard: key => catalog.has(key), openStored, feedback,
+    current: () => (draft ? C.clone(draft) : null), isDirty, save, replaceStored, applyMerged, editDraft, setSuggestionCount, setSuggestOpen, showCard: key => { if (draft) showDeckCard(key); }, hasCard: key => catalog.has(key), openStored, feedback,
     stored: () => { try { return C.read(localStorage); } catch (e) { return []; } } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

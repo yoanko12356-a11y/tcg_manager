@@ -436,3 +436,8 @@ body.deck-touch-dragging { -webkit-user-select: none; user-select: none; }
 .deck-card-dialog .deck-owned-control p { white-space: nowrap; }
 .deck-card-dialog .deck-owned-count { flex-shrink: 0; }
 @media (min-width:769px) { .deck-card-dialog .deck-dialog-layout { grid-template-columns: 220px minmax(0, 1fr); gap: 20px; } #deck-dialog-image { max-height: 308px; } }
+/* 両面カード：デッキに出す面を選ぶ */
+.deck-card-dialog .deck-use-face { display: block; margin: 8px auto 4px; padding: 7px 14px; border: 1px solid #3f87a6; border-radius: 999px; background: #e3f2f8; color: #0f3443; font-size: 13px; font-weight: 700; }
+.deck-card-dialog .deck-use-face[hidden] { display: none; }
+.deck-zone-head[data-zone="main"] { margin-top: 0; padding-top: 0; border-top: 0; }
+.deck-zone-empty { grid-column: 1 / -1; margin: 4px 0 10px; font-size: 13px; color: #64748b; }

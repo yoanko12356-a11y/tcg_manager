@@ -183,6 +183,7 @@
   // What matters for the shared copy (not ids or dates).
   const shape = d => JSON.stringify([d.name, d.sort, d.format, d.coverCardKey ?? null, d.heroCardKeys ?? null, d.concept || '',
     Object.entries(d.heroNotes || {}).filter(e => e[1]).sort(),
+    Object.entries(d.cardSnapshots || {}).filter(e => e[1] && e[1].face).map(e => e[0] + ':' + e[1].face).sort(),
     (d.cards || []).map(c => c.id + ':' + c.cardKey), (d.layout && d.layout.order) || []]);
   const openDeckFor = me => { const cur = UI()?.current(); return cur && cur.id === me.localId ? cur : null; };
 
@@ -760,9 +761,9 @@
     const heroRow = el('div', 'deck-view-heroes');
     heroes.forEach(k => {
       const snap = deck.cardSnapshots[k], note = C().heroNote(deck, k).trim(), line = el('div', 'deck-view-note');
-      const open = btn('', 'deck-view-card', () => showCard(k, snap), `${C().title(snap)}の詳細`);
+      const open = btn('', 'deck-view-card', () => showCard(k, snap), `${C().shownTitle(snap)}の詳細`);
       const img = el('img'); img.alt = ''; if (snap.image_url) img.src = snap.image_url; open.append(img);
-      const text = el('div'); text.append(el('strong', '', C().title(snap))); if (note) text.append(el('p', '', note));
+      const text = el('div'); text.append(el('strong', '', C().shownTitle(snap))); if (note) text.append(el('p', '', note));
       line.append(open, text); heroRow.append(line);
     });
     if (heroes.length) about.append(heroRow);
@@ -771,7 +772,7 @@
       if (zones.length > 1) grid.append(el('p', 'deck-zone-head', `${zone.label} ${zone.count}枚`));
       ordered.filter(copy => C().zoneOf(deck, copy.cardKey) === zone.id).forEach(copy => {
       const snap = deck.cardSnapshots[copy.cardKey] || {};
-      const b = btn('', 'deck-view-card', () => showCard(copy.cardKey, snap), C().title(snap) + 'の詳細');
+      const b = btn('', 'deck-view-card', () => showCard(copy.cardKey, snap), C().shownTitle(snap) + 'の詳細');
       const img = el('img'); img.alt = ''; img.loading = 'lazy'; if (snap.image_url) img.src = snap.image_url;
       img.addEventListener('error', () => img.removeAttribute('src'), { once: true });
       b.append(img); grid.append(b);
@@ -794,7 +795,7 @@
   function showCard(key, snap) {
     const card = (typeof allCards !== 'undefined' && allCards.find(c => C().cardKey(c) === key)) || null;
     if (typeof openCardModal !== 'function') return;
-    openCardModal({ image: (card && card.image_url) || snap.image_url || '', name: (card && card.name) || snap.name || '', code: snap.product_code || '', price: '¥—', cardData: card || snap });
+    openCardModal({ image: (card && card.image_url) || snap.image_url || '', name: (card && card.name) || snap.name || '', code: snap.product_code || '', price: '¥—', cardData: card || snap, face: card ? snap.face || 0 : 0 });
   }
   function copyToMine(row) {
     try {
@@ -844,7 +845,7 @@
     [...counts].forEach(([key, n]) => {
       const snap = snaps[key] || {}; const tile = el('div', 'suggest-pick');
       const img = el('img'); img.alt = ''; img.loading = 'lazy'; if (snap.image_url) img.src = snap.image_url;
-      tile.append(img, el('span', 'suggest-name', C().title(snap)), stepper(() => outs.get(key)?.count || 0, v => {
+      tile.append(img, el('span', 'suggest-name', C().shownTitle(snap)), stepper(() => outs.get(key)?.count || 0, v => {
         if (v) outs.set(key, { key, count: v, name: snap.name, code: snap.product_code, image: snap.image_url }); else outs.delete(key);
       }, n));
       outGrid.append(tile);
@@ -910,7 +911,7 @@
       if (concept) text.append(el('span', 'chat-deck-concept', concept));
       if (heroes.length > 1) {
         const strip = el('span', 'chat-deck-heroes');
-        heroes.forEach(snap => { const h = el('img'); h.alt = C().title(snap); if (snap.image_url) h.src = snap.image_url; strip.append(h); });
+        heroes.forEach(snap => { const h = el('img'); h.alt = C().shownTitle(snap); if (snap.image_url) h.src = snap.image_url; strip.append(h); });
         text.append(strip);
       }
     }, () => { img.remove(); text.replaceChildren(el('strong', '', 'デッキ'), el('small', '', '見られないデッキです')); });

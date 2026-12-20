@@ -109,6 +109,18 @@ test('deck rules: ドキンダムX is one of the 40, 13番目の計画 adds 5 ea
   C.setLimits([]);
 });
 
+test('the chosen side of a double-sided card stays with the deck and survives a merge', () => {
+  const card = { id: 1, name: '蒼き守護神(X 1)', image_url: 'x/1a.jpg', card_type: ['サイキック・クリーチャー'] }, face = { index: 1, image: 'x/1b.jpg', name: 'ドギラゴンX' };
+  const d = C.create(); C.add(d, card); const base = C.clone(d);
+  C.setFace(d, card, face); C.add(d, card);
+  const snap = d.cardSnapshots['id:1'];
+  assert.equal(snap.image_url, 'x/1b.jpg'); assert.equal(C.shownTitle(snap), 'ドギラゴンX'); assert.equal(C.title(snap), '蒼き守護神', 'rules still go by the card name');
+  const theirs = C.clone(base); theirs.name = '相手が改名';
+  const m = C.merge(base, d, theirs); assert.equal(m.name, '相手が改名'); assert.equal(C.faceOf(m, 'id:1').index, 1);
+  assert.equal(C.faceOf(C.merge(base, base, d), 'id:1').index, 1, 'their choice stays when I changed nothing');
+  C.setFace(d, card, null); assert.equal(C.faceOf(d, 'id:1'), null); assert.equal(d.cardSnapshots['id:1'].image_url, 'x/1a.jpg'); C.validate(d);
+});
+
 test('broken hero or old shortlist data is rejected instead of being overwritten', () => {
   const base = () => { const d = C.create(); C.add(d, a); C.toggleHero(d, 'url:u:a'); d.candidates = [{ cardKey: 'url:u:b', snapshot: C.snapshot(b) }]; return d; };
   for (const alter of [
