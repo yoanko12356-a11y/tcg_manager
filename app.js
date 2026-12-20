@@ -3323,17 +3323,26 @@ function showCollectionSwipeNote(text) {
   clearTimeout(note._timer); note._timer = setTimeout(() => note.classList.remove('is-shown'), 1600);
 }
 
-// 検索欄をタップしたら中の文字を全部選択する（そのまま打てば前の文字と置き換わる）。
-// iPhone は focus の直後に選択するとタップの位置にカーソルが戻るので、少し待ってから選択する。
+// 検索欄の右端に「×」を付ける。押すと中の文字を消して、そのまま打ち直せる。
+// 文字が空のときは CSS（:placeholder-shown）で隠れる。
 (() => {
-  const SEARCH_BOXES = '#search-input, #sub-search-input, #collection-search-input, #favorite-search-input, #drawer-search-input, #deck-query, .slide-sub-input';
-  document.addEventListener('focusin', event => {
-    const box = event.target;
-    if (!(box instanceof HTMLInputElement) || !box.matches(SEARCH_BOXES) || !box.value) return;
-    const selectAll = () => { if (document.activeElement === box) { try { box.setSelectionRange(0, box.value.length); } catch (e) { box.select(); } } };
-    selectAll();
-    setTimeout(selectAll, 0);
-    // the click that focused the box would put the caret back where it was tapped
-    box.addEventListener('mouseup', e => e.preventDefault(), { once: true });
+  const SEARCH_BOXES = ['search-input', 'sub-search-input', 'collection-search-input', 'favorite-search-input', 'drawer-search-input', 'deck-query'];
+  const attach = () => SEARCH_BOXES.forEach(id => {
+    const box = document.getElementById(id);
+    if (!box || box.dataset.clearButton) return;
+    box.dataset.clearButton = '1';
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'search-clear-btn'; btn.textContent = '×';
+    btn.setAttribute('aria-label', '検索ワードを消す');
+    // keep the keyboard open: don't let the tap take focus away from the box
+    btn.addEventListener('mousedown', e => e.preventDefault());
+    btn.addEventListener('click', () => {
+      box.value = '';
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      box.focus();
+    });
+    const anchor = box.closest('label') || box;
+    anchor.after(btn);
   });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach); else attach();
 })();
