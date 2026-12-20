@@ -1897,6 +1897,7 @@ function renderFavoriteCards() {
 let collectionBefore = null;
 function saveCollection() {
   localStorage.setItem('tcg_collection', JSON.stringify(userCollection));
+  document.dispatchEvent(new Event('tcg:collection-saved'));
   const settled = window.TCGListsCore ? window.TCGListsCore.settle(userFavorite, collectionBefore || {}, userCollection) : [];
   collectionBefore = { ...userCollection };
   if (settled.length) {

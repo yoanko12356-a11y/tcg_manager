@@ -203,7 +203,7 @@
     $('deck-name').value = draft.name; $('deck-sort').value = draft.sort;
     $('deck-query').value = ''; $('search-input').value = '';
     $('deck-reset-filters').click();
-    feedback(''); setPane('adopted'); setSuggestOpen(false); setNotesOpen(Boolean(C.concept(draft))); renderEditor();
+    feedback(''); setPane('adopted'); setSuggestOpen(true); setShelfOpen(true); setNotesOpen(Boolean(C.concept(draft))); renderEditor();
     // On a phone, focusing the name would open the keyboard every time; there it waits for a tap.
     if (!window.matchMedia?.('(pointer: coarse)').matches) $('deck-name').focus();
     emit('tcg:deck-opened', { deck: C.clone(draft), isNew: !deck });
@@ -253,7 +253,7 @@
     const grid = $('deck-copies'); grid.replaceChildren();
     if (!draft.cards.length) grid.append(el('p', 'deck-empty', window.matchMedia?.('(max-width: 768px)').matches ? '「カードを探す」から＋でカードを追加' : '右のカードをここにドラッグして追加'));
     // アドバンス: 超次元 / 超GR cards sit in their own zones, which appear only while they hold a card.
-    const heroShown = new Set(), used = C.zones(draft), ordered = C.orderedCopies(draft);
+    const heroShown = new Set(), used = C.zones(draft), ordered = C.orderedCopies(draft), unowned = unownedCopies(ordered);
     for (const zone of used) {
     if (zone.id !== 'main') {
       const head = el('p', 'deck-zone-head', zone.label); head.dataset.zone = zone.id;
@@ -268,12 +268,38 @@
         heroShown.add(copy.cardKey);
         const badge = el('span', 'deck-hero-badge', '★'); badge.title = '主役'; open.append(badge);
       }
+      if (unowned.has(copy.id)) { tile.classList.add('is-unowned'); open.append(el('span', 'deck-unowned-badge', '未所持')); open.setAttribute('aria-label', C.title(card) + '（未所持）の詳細を表示'); }
       makeDraggable(open, { kind: 'deck', copyId: copy.id, deckId: draft.id });
       tile.append(open);
       grid.append(tile);
     }
     }
     updateSearchBadges();
+    const toggle = $('deck-unowned-toggle');
+    toggle.textContent = unownedMode && unowned.size ? `未所持カードモード（${unowned.size}枚）` : '未所持カードモード';
+  }
+  // 未所持カードモード: copies the collection does not cover are shown grey. Nothing is stored on the
+  // copies: as soon as the collection holds the card (registered, or a hand-over finished) they turn normal.
+  // Per card name (any printing); the printings I hold are matched first.
+  function unownedCopies(ordered) {
+    const out = new Set(), stores = ownedStores(), L = window.TCGListsCore;
+    if (!unownedMode || !stores.collection || !L) return out;
+    const owned = stores.collection.map, left = new Map(), exact = new Map();
+    for (const [name, n] of Object.entries(owned)) {
+      const k = Math.max(0, Number(n) || 0); if (!k) continue;
+      left.set(L.title(name), (left.get(L.title(name)) || 0) + k); exact.set(name, k);
+    }
+    const covered = new Set(), copies = ordered.map(c => ({ c, name: (resolved(c.cardKey) || {}).name || '' }));
+    for (const { c, name } of copies) { // the same printing first
+      const t = L.title(name), e = exact.get(name) || 0;
+      if (e > 0 && (left.get(t) || 0) > 0) { exact.set(name, e - 1); left.set(t, left.get(t) - 1); covered.add(c.id); }
+    }
+    for (const { c, name } of copies) {
+      if (covered.has(c.id)) continue;
+      const t = L.title(name);
+      if ((left.get(t) || 0) > 0) left.set(t, left.get(t) - 1); else out.add(c.id);
+    }
+    return out;
   }
   // ---------- コンセプトと、主役カードの採用理由 ----------
   // The boxes are rebuilt only when the heroes change, so typing is never interrupted by a redraw.
@@ -737,9 +763,13 @@
     try { unownedMode = localStorage.getItem(UNOWNED_KEY) === '1'; } catch (e) { /* off */ }
     $('deck-unowned-toggle').setAttribute('aria-pressed', String(unownedMode));
     $('deck-unowned-toggle').addEventListener('click', () => {
-      setUnownedMode(!unownedMode);
-      feedback(unownedMode ? '未所持カードモードをオンにしました。カードを追加すると、足りない枚数がほしいものに入ります。' : '未所持カードモードをオフにしました。');
+      setUnownedMode(!unownedMode); renderEditor();
+      feedback(unownedMode ? '未所持カードモードをオンにしました。持っていないカードは薄いグレーで表示し、追加したときに足りない枚数をほしいものに入れます。' : '未所持カードモードをオフにしました。持っているかどうかは区別しません。');
     });
+    // the collection changed elsewhere (registered, scanned, a hand-over finished, another device)
+    ['tcg:collection-saved', 'tcg:lists-changed', 'tcg:data-synced'].forEach(type => document.addEventListener(type, () => {
+      if (draft && unownedMode && !touchDrag && !$('deck-editor-view').hidden) renderEditor();
+    }));
     const grid = $('deck-copies'), catalogPane = $('deck-catalog');
     grid.addEventListener('dragover', e => {
       if (activeDrag?.kind === 'catalog') { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; grid.classList.add('is-drag-over'); }

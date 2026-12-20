@@ -103,3 +103,14 @@ test('scanner: guesses likely cards from a partial or misread code', () => {
   assert.deepEqual(S.guess(i, '2F/11', 5), []);
   assert.deepEqual(S.guess(i, '', 5), []);
 });
+test('scanner: numbers with a mark the reader cannot read (超37/超47, ㊙2/㊙24)', () => {
+  const i = S.buildIndex([{ name: 'セルリアン(DM24EX2 超37/超47)' }, { name: '別(DM24EX2 37/47)' }, { name: '秘カード(DM26RP3 ㊙2/㊙24)' }, { name: '普通(DM26RP3 2/24)' }]);
+  // readings of a real phone photo of 24EX2 Ⓤ 超37/超47: 超 comes out as E, 8, 33 or 38
+  for (const text of ['L 24EX21DE37/E47', '24EX2E37/E47', '24EX21DE37/3347', '24EX2IDE37/3847', '24EX2DE37/847'])
+    assert.deepEqual(names(S.match(i, text)), ['セルリアン(DM24EX2 超37/超47)'], text);
+  assert.deepEqual(names(S.match(i, '26RP3 SR E2/E24')), ['秘カード(DM26RP3 ㊙2/㊙24)']);
+  // read without the marks: both numbers fit, so it stays a choice
+  assert.equal(S.match(i, '24EX2 U 37/47').cards.length, 2);
+  // stray characters are only skipped for cards that print a mark
+  assert.equal(S.match(i, '24EX2 U 37/E47').cards.length, 1);
+});

@@ -86,6 +86,7 @@
       const client = await sb();
       // Newest columns first; each fallback is for a database where a later supabase/*.sql is not run yet.
       const selects = [
+        'id,name,invite_code,owner_id,created_at,icon_url,kind,trade_enabled,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at,trade_send,trade_accept,collection_visible,wanted_visible)',
         'id,name,invite_code,owner_id,created_at,icon_url,kind,trade_enabled,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at,trade_send,trade_accept,collection_visible)',
         'id,name,invite_code,owner_id,created_at,icon_url,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at)',
         'id,name,invite_code,owner_id,created_at,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at)'
@@ -93,7 +94,7 @@
       let data = null, error = null;
       for (const cols of selects) {
         ({ data, error } = await client.from('groups').select(cols).order('created_at', { ascending: false }));
-        if (!error || !/icon_url|kind|trade_|collection_visible|42703|PGRST204/.test(String(error.message) + error.code)) break;
+        if (!error || !/icon_url|kind|trade_|collection_visible|wanted_visible|42703|PGRST204/.test(String(error.message) + error.code)) break;
       }
       if (error) throw error;
       groups = (data || []).map(g => ({ ...g, members: (g.group_members || []).sort((a, b) => (a.role === 'owner' ? -1 : b.role === 'owner' ? 1 : String(a.joined_at).localeCompare(String(b.joined_at)))) }));

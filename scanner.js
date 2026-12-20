@@ -26,6 +26,9 @@
       if (!set || !/\d/.test(num) || !num.includes('/') || num.startsWith('/') || num.endsWith('/')) continue;
       if (!byNum.has(num)) byNum.set(num, []);
       const h = { set, num, card };
+      // "超37/超47", "㊙2/㊙24": a mark the reader cannot read sits in front of the numbers and comes out
+      // as 1-2 stray characters ("E37/E47", "837/3347"), so those may be skipped for these cards.
+      if (/[^\sA-Z0-9/]/.test(code.slice(space + 1).normalize('NFKC').toUpperCase())) h.pre = true;
       const m = String(card.detail_url || '').match(/[?&]id=[a-z0-9]+-([a-z])\d/i);
       if (m) h.letter = fold(m[1].toUpperCase());
       byNum.get(num).push(h);
@@ -89,6 +92,27 @@
             for (const h of hits) {
               const len = setBefore(before, h.set, h.sub);
               if (len && (!found.has(h.card.name) || found.get(h.card.name).len < len + num.length)) found.set(h.card.name, { card: h.card, len: len + num.length });
+            }
+          }
+        }
+      }
+    }
+    // numbers with an unreadable mark in front: skip 1-2 stray characters after "/" and before the number
+    for (const line of lines) {
+      for (let i = line.indexOf('/'); i >= 0; i = line.indexOf('/', i + 1)) {
+        for (let a = 1; a <= 4 && i - a >= 0; a++) {
+          for (let k = 1; k <= 2; k++) {
+            for (let b = 1; b <= 4 && i + k + b < line.length + 1; b++) {
+              const right = line.slice(i + 1 + k, i + 1 + k + b);
+              if (right.length < b || !/^\d/.test(right)) continue;
+              const num = line.slice(i - a, i) + '/' + right, hits = index.get(num);
+              if (!hits) continue;
+              for (const h of hits) {
+                if (!h.pre) continue;
+                let len = 0;
+                for (let j = 0; j <= 2 && j <= i - a; j++) len = Math.max(len, setBefore(line.slice(0, i - a - j), h.set, h.sub));
+                if (len && (!found.has(h.card.name) || found.get(h.card.name).len < len + num.length)) found.set(h.card.name, { card: h.card, len: len + num.length });
+              }
             }
           }
         }

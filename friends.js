@@ -12,7 +12,7 @@
   const STATUS = { proposed: '返事待ち', accepted: '受け渡し待ち', declined: '見送り', cancelled: 'キャンセル', completed: '完了', lent: '貸出中', returned: '返却済み' };
   const ACTION = { propose: '提案', accept: 'OK', decline: '見送り', cancel: 'キャンセル', done: '受け渡し完了', undo: '完了の取り消し', return: '返却' };
   const $ = id => document.getElementById(id);
-  let user = null, ready = false, data = { profile: null, friends: [], blocked: [] }, trades = [], matches = [], loading = null, again = false;
+  let user = null, ready = false, data = { profile: null, friends: [], blocked: [] }, trades = [], matches = [], requests = [], loading = null, again = false;
 
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function btn(text, cls, onClick, label) {
@@ -51,9 +51,11 @@
         again = false;
         const uid = user && user.id;
         try {
-          const [f, t, m] = await Promise.all([rpc('my_friends'), rpc('my_trades'), rpc('trade_matches')]);
+          // card requests come from supabase/012_card_requests.sql; until it is run there are none
+          const [f, t, m, q] = await Promise.all([rpc('my_friends'), rpc('my_trades'), rpc('trade_matches'), rpc('my_card_requests').catch(() => [])]);
           if (!user || user.id !== uid) continue;
-          data = f || data; trades = t || []; matches = m || [];
+          data = f || data; trades = t || []; matches = m || []; requests = q || [];
+          closeDoneNotices();
           const first = !ready; ready = true;
           if (first) resumeLink();
         } catch (e) { if (missing(e)) ready = false; /* otherwise keep what is shown */ }
@@ -279,12 +281,17 @@
     box.append(
       check('譲渡の提案をする', `ほしいカードを${who}が持っていると、ホームに知らせます。`, mine.trade_send, off, on => save({ trade_send: on })),
       check('譲渡の提案を受ける', `${who}のほしいカードを持っていると、相手に知らせます。提案も届きます。`, mine.trade_accept, off, on => save({ trade_accept: on })),
-      check('コレクションを見せる', `${who}が、あなたの所持カードを見られます。`, mine.collection_visible, false, on => save({ collection_visible: on })), msg);
+      check('コレクションを見せる', `${who}が、あなたの所持カードを見られます。`, mine.collection_visible, false, on => save({ collection_visible: on })));
+    // until supabase/011_wanted_visible.sql is run, the column is missing and the switch is not shown
+    if ('wanted_visible' in mine) box.append(check('ほしいものリストを見せる', `${who}が、あなたのほしいものリストを見られます。`, mine.wanted_visible, false,
+      on => rpc('set_my_wanted_visible', { gid: g.id, show: on }).then(() => { mine.wanted_visible = on; })));
+    box.append(msg);
     return box;
   }
   function memberActions(g, m) {
     const out = [], f = data.friends.find(x => x.user_id === m.user_id);
     if (m.collection_visible) out.push(btn('コレクション', 'group-link', () => openCollection(g, m)));
+    if (m.wanted_visible) out.push(btn('ほしいもの', 'group-link', () => openWanted(g, m)));
     if (canPropose(g, m.user_id)) out.push(btn('譲渡を提案', 'group-link', () => propose({ g, uid: m.user_id, name: m.display_name })));
     if (!f) out.push(btn('フレンド申請', 'group-link', () => withProfile(() => request(() => rpc('send_friend_request', { other: m.user_id }), m.display_name))));
     else if (f.state === 'incoming') out.push(btn('申請を承認', 'group-link', () => answer(f, true)));
@@ -296,6 +303,7 @@
   function friendMenu(g) {
     const box = el('div', 'group-section group-danger-zone'), m = g.friend; if (!m) return box;
     if (m.collection_visible) box.append(btn('コレクションを見る', 'group-secondary', () => openCollection(g, m)));
+    if (m.wanted_visible) box.append(btn('ほしいものリストを見る', 'group-secondary', () => openWanted(g, m)));
     box.append(canPropose(g, m.user_id) ? btn('譲渡を提案', 'group-secondary', () => propose({ g, uid: m.user_id, name: m.display_name }))
       : el('p', 'group-note', '譲渡を提案するには、あなたの「提案をする」と相手の「提案を受ける」がオンになっている必要があります。'));
     box.append(btn('フレンドを解除', 'group-danger', () => {
@@ -312,21 +320,29 @@
     window.TCGChat.quote(gid, dm ? `「${title(name)}」これ欲しい！` : `${owner}さんの「${title(name)}」これ欲しい！`, [chatCard(name)]);
     G().open(gid);
   }
-  async function openCollection(g, m) {
-    const { body, show, msg } = sheet('friend-collection', `${m.display_name} さんのコレクション`);
+  const openCollection = (g, m) => openList(g, m, false);
+  const openWanted = (g, m) => openList(g, m, true);
+  // Their collection (「これ欲しい」) or their wanted list (「持ってる」, with how many of it I hold).
+  async function openList(g, m, wanted) {
+    const { body, show, msg } = sheet('friend-collection', `${m.display_name} さんの${wanted ? 'ほしいものリスト' : 'コレクション'}`);
     const search = el('input', 'chat-picker-search friend-collection-search'); search.type = 'search'; search.placeholder = 'カード名で絞り込み'; search.setAttribute('aria-label', 'カード名で絞り込み');
     const grid = el('div', 'friend-collection-grid'), info = el('p', 'share-note', '読み込み中…'), more = btn('さらに表示', 'share-secondary', () => { limit += 60; draw(); }); more.hidden = true;
     body.append(search, info, grid, more); show();
     let list = [], limit = 60;
-    try { list = Object.entries((await rpc('member_collection', { gid: g.id, member: m.user_id })) || {}).filter(e => Number(e[1]) > 0); }
+    try { list = Object.entries((await rpc(wanted ? 'member_wanted' : 'member_collection', { gid: g.id, member: m.user_id })) || {}).filter(e => Number(e[1]) > 0); }
     catch (e) { info.textContent = ''; msg(friendly(e), true); return; }
     list.sort((a, b) => a[0].localeCompare(b[0], 'ja'));
     function draw() {
       const q = normalizeQuery(search.value), hits = list.filter(([name]) => !q || normalizeQuery(name).includes(q));
-      info.textContent = list.length ? `${hits.length}種` : 'まだカードが登録されていません。'; grid.replaceChildren(); more.hidden = hits.length <= limit;
+      info.textContent = list.length ? `${hits.length}種` + (wanted ? '（枚数はほしい枚数）' : '') : 'まだカードが登録されていません。'; grid.replaceChildren(); more.hidden = hits.length <= limit;
       hits.slice(0, limit).forEach(([name, count]) => {
         const tile = el('div', 'friend-collection-item');
-        tile.append(cardThumb({ name, count }), btn('これ欲しい', 'share-primary', () => want(g, m, name)));
+        if (!wanted) tile.append(cardThumb({ name, count }), btn('これ欲しい', 'share-primary', () => want(g, m, name)));
+        else {
+          const held = myCopies(name);
+          tile.append(cardThumb({ name, count }), el('small', 'friend-collection-held' + (held.count ? ' is-held' : ''), held.count ? `あなたの所持 ${held.count}枚` : '所持なし'),
+            btn('持ってる', held.count ? 'share-primary' : 'share-secondary', () => have(g, m, name, held)));
+        }
         grid.append(tile);
       });
     }
@@ -339,6 +355,27 @@
     if (dm) body.append(btn(`${f.name} さんに個別で送る`, g.kind === 'dm' ? 'share-primary' : 'share-secondary', () => quote(dm.id, name, f.name, true)));
     const where = [dm, g].find(x => canPropose(x, m.user_id));
     if (where) body.append(btn('譲渡を提案する', 'share-secondary', () => { $('trade-want').close(); propose({ g: where, uid: m.user_id, name: where === dm ? f.name : m.display_name, cards: [{ name, count: 1 }] }); }));
+    show();
+  }
+
+  // My copies of a card, any printing: the printing they asked for first, then the one I hold most of.
+  function myCopies(name) {
+    const t = title(name), mine = myEntries().filter(([n, c]) => Number(c) > 0 && title(n) === t);
+    mine.sort((a, b) => (b[0] === name) - (a[0] === name) || Number(b[1]) - Number(a[1]));
+    return { count: mine.reduce((n, e) => n + Number(e[1]), 0), name: mine.length ? mine[0][0] : '' };
+  }
+  function have(g, m, name, held) {
+    const f = friendOf(m.user_id), dm = f && groups().find(x => x.id === f.group_id), { body, show } = sheet('trade-want', `「${title(name)}」持ってる`);
+    const say = (gid, dmOnly) => {
+      document.querySelectorAll('dialog[open]').forEach(d => d.close());
+      window.TCGChat.quote(gid, dmOnly ? `「${title(name)}」持ってるよ！` : `${m.display_name}さんがほしい「${title(name)}」持ってるよ！`, [chatCard(held.name || name)]);
+      G().open(gid);
+    };
+    body.append(el('p', 'share-note', 'チャットの入力欄に、メッセージとカードが入ります。送る前に書き換えられます。'));
+    if (g.kind !== 'dm') body.append(btn(`グループ「${g.name}」で言う`, 'share-primary', () => say(g.id, false)));
+    if (dm) body.append(btn(`${f.name} さんに個別で送る`, g.kind === 'dm' ? 'share-primary' : 'share-secondary', () => say(dm.id, true)));
+    const where = held.count ? [dm, g].find(x => canPropose(x, m.user_id)) : null;
+    if (where) body.append(btn('譲渡を提案する', 'share-secondary', () => { $('trade-want').close(); propose({ g: where, uid: m.user_id, name: where === dm ? f.name : m.display_name, mine: [{ name: held.name, count: 1 }], iGive: true }); }));
     show();
   }
 
@@ -505,12 +542,71 @@
     text.append(el('strong', '', '譲渡の相談'), el('small', '', t ? STATUS[t.status] : '相談している2人だけが開けます')); b.append(text); b.disabled = !t; return b;
   }
 
+  // ---------- 「このカード、譲ってくれる？」 (a shared deck is missing a card I hold) ----------
+  function requestRow(r) {
+    const row = el('div', 'trade-match trade-request'), text = el('div', 'trade-row-text');
+    text.append(el('strong', '', `${r.title} があと${r.remaining}枚必要`), el('small', '', `${r.owner_name}さんのデッキ「${r.deck_name}」・あなたの所持 ${r.held}枚`));
+    const ops = el('div', 'trade-match-ops');
+    ops.append(btn('譲る', 'share-primary', () => openRequestView(r)));
+    text.append(ops); row.append(cardThumb({ name: r.name, count: r.remaining, image: r.image }, 'is-small'), text);
+    return row;
+  }
+  function openRequestView(r) {
+    const { d, body, show, msg } = sheet('trade-request', 'このカード、譲ってくれる？');
+    let pick = (r.printings[0] || {}).name || '';
+    const howMany = () => Math.min(r.remaining, Number((r.printings.find(p => p.name === pick) || {}).count) || 0);
+    body.append(el('p', 'share-note', `${r.owner_name}さんのデッキ「${r.deck_name}」に「${r.title}」があと${r.remaining}枚必要です。` +
+      '早い者勝ちです。「譲る」を押すと、その場で受け渡し待ちの譲渡になります。'));
+    const list = el('div', 'trade-cards');
+    const draw = () => {
+      list.replaceChildren();
+      r.printings.forEach(p => {
+        const tile = el('div', 'trade-pick' + (p.name === pick ? ' is-picked' : ''));
+        tile.append(cardThumb({ name: p.name, count: p.count }));
+        if (r.printings.length > 1) {
+          const choose = btn(p.name === pick ? '選択中' : 'これを譲る', p.name === pick ? 'share-primary' : 'share-secondary', () => { pick = p.name; draw(); });
+          choose.setAttribute('aria-pressed', String(p.name === pick)); tile.append(choose);
+        }
+        list.append(tile);
+      });
+      give.textContent = `${howMany()}枚譲る`;
+    };
+    if (r.printings.length > 1) body.append(el('p', 'share-note', '譲るカード（版）を選んでください。'));
+    let busy = false;
+    const give = btn('', 'share-primary', () => agree(async () => {
+      if (busy) return; busy = true; give.disabled = true; msg('');
+      try { const t = await rpc('approve_card_request', { rid: r.id, card_name: pick }); await refresh(); d.close(); if (t) openTradeView(t); }
+      catch (err) { msg(friendly(err), true); refresh(); }
+      busy = false; give.disabled = false;
+    }));
+    body.append(list, el('div', 'trade-ops'));
+    body.lastChild.append(give, btn('今はしない', 'share-secondary', () => d.close()));
+    draw(); show();
+  }
+  async function openRequest(id) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+    if (!user) { window.TCGAccount?.open(); return; }
+    await refresh();
+    const r = requests.find(x => x.id === id);
+    if (r) openRequestView(r); else window.alert('この募集はもう終わったか、今は答えられません。');
+  }
+  // Notifications of requests that are over are taken off the phone when the site opens.
+  async function closeDoneNotices() {
+    try {
+      const reg = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration(); if (!reg || !reg.getNotifications) return;
+      const open = new Set(requests.map(r => 'request-' + r.id));
+      (await reg.getNotifications()).forEach(n => { if (/^request-/.test(n.tag || '') && !open.has(n.tag)) n.close(); });
+    } catch (e) { /* ignore */ }
+  }
+
   // ---------- home ----------
   function renderHome() {
     const box = $('home-trades'), list = $('home-trade-list'); if (!box || !list) return;
-    const open = ready && user ? trades.filter(t => todo(t) || t.status === 'lent') : [], found = ready && user ? matches : [];
-    box.hidden = !open.length && !found.length; list.replaceChildren();
+    const open = ready && user ? trades.filter(t => todo(t) || t.status === 'lent') : [], found = ready && user ? matches : [], asked = ready && user ? requests : [];
+    box.hidden = !open.length && !found.length && !asked.length; list.replaceChildren();
     if (box.hidden) return;
+    asked.slice(0, 5).forEach(r => list.append(requestRow(r)));
+    if (asked.length > 5) list.append(el('p', 'home-empty', `ほか${asked.length - 5}件の募集`));
     open.slice(0, 5).forEach(t => list.append(tradeRow(t)));
     found.slice(0, 6).forEach(m => {
       const row = el('div', 'trade-match'), held = m.cards.reduce((n, c) => n + c.count, 0), gid = m.dm_id || m.group_ids[0], card = m.cards[0];
@@ -526,7 +622,7 @@
   // ---------- links (?friend=CODE, ?trade=ID, ?friends=1) ----------
   function captureLink() {
     const params = new URLSearchParams(location.search), keep = {};
-    ['friend', 'trade', 'friends'].forEach(k => { if (params.has(k)) { keep[k] = params.get(k); params.delete(k); } });
+    ['friend', 'trade', 'friends', 'request'].forEach(k => { if (params.has(k)) { keep[k] = params.get(k); params.delete(k); } });
     if (!Object.keys(keep).length) return;
     store(PENDING_KEY, keep); // survives the Google login round trip
     history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash);
@@ -537,12 +633,13 @@
     if (p.friends || p.friend) G().showFriends();
     if (p.friend) openAdd(String(p.friend).toUpperCase().replace(/[^A-Z0-9]/g, ''));
     if (p.trade) openTrade(p.trade);
+    if (p.request) openRequest(p.request);
   }
 
   document.addEventListener('tcg:auth', e => {
     const next = (e.detail && e.detail.user) || null;
     if ((next && next.id) === (user && user.id)) { user = next; return; }
-    user = next; ready = false; data = { profile: null, friends: [], blocked: [] }; trades = []; matches = [];
+    user = next; ready = false; data = { profile: null, friends: [], blocked: [] }; trades = []; matches = []; requests = [];
     renderHome(); if (user) refresh(); else if (store(PENDING_KEY)) window.TCGAccount?.open();
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
@@ -552,5 +649,5 @@
   function start() { $('home-trades-all')?.addEventListener('click', openTrades); renderHome(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
-  window.TCGFriends = { available: () => ready && Boolean(user), badge, profileName, page, settings, memberActions, friendMenu, attachActions, myEntries, chatPreview, openTrade, openTrades, renderHome, refresh };
+  window.TCGFriends = { available: () => ready && Boolean(user), badge, profileName, page, settings, memberActions, friendMenu, attachActions, myEntries, chatPreview, openTrade, openTrades, openRequest, renderHome, refresh };
 })();

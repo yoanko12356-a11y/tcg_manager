@@ -87,7 +87,7 @@
     const row = el('div', 'account-sync-actions');
     box.append(state, note, row);
     const button = (text, onClick) => { const b = el('button', 'account-secondary', text); b.type = 'button'; b.addEventListener('click', onClick); row.append(b); return b; };
-    note.textContent = 'グループのチャットに新しいメッセージが来たときと、あなたのデッキに構築提案が届いたときに、この端末に通知します。';
+    note.textContent = 'チャットの新しいメッセージ、あなたのデッキへの構築提案、フレンド申請（承認されたときも）、譲渡の連絡、共有したデッキに足りないカードの募集（あなたが持っているとき）が届いたときに、この端末に通知します。';
     if (inApp) { state.textContent = 'アプリの中のブラウザでは通知を受け取れません。'; note.textContent = 'Safari や Chrome でこのページを開いてから、通知をオンにしてください。'; return; }
     if (isIOS && !standalone()) {
       state.textContent = 'iPhone では、ホーム画面に追加したアプリから通知をオンにできます。';
@@ -129,6 +129,8 @@
     if (group) openGroupWhenReady(group);
     const trade = u.searchParams.get('trade');
     if (trade && window.TCGFriends) window.TCGFriends.openTrade(trade);
+    const request = u.searchParams.get('request');
+    if (request && window.TCGFriends) window.TCGFriends.openRequest(request);
     if (u.searchParams.get('friends') && window.TCGGroups) window.TCGGroups.showFriends();
   }
   function openGroupWhenReady(id) {

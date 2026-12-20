@@ -2432,7 +2432,9 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
 .friend-collection-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 12px 8px; }
 .friend-collection-item { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; }
 .friend-collection-item .trade-card { width: 100%; }
-.friend-collection-item .share-primary { padding: 5px 8px; font-size: .74rem; white-space: nowrap; }
+.friend-collection-item .share-primary, .friend-collection-item .share-secondary { padding: 5px 8px; font-size: .74rem; white-space: nowrap; }
+.friend-collection-held { font-size: .68rem; color: #64748b; }
+.friend-collection-held.is-held { color: #15803d; font-weight: 700; }
 .chat-trade:disabled { cursor: default; opacity: .8; }
 
 /* Collection: hold a card, then swipe down to take one away (phones) */
@@ -2460,3 +2462,11 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
 .chat-attach-item .chat-card { width: 56px; max-width: 56px; min-width: 0; }
 .chat-attach-row { padding-top: 6px; }
 .chat-trade { margin-bottom: 8px; }
+/* 「このカード、譲ってくれる？」 */
+.trade-request { border-left: 3px solid #f59e0b; padding-left: 8px; }
+.trade-pick.is-picked .trade-card { outline: 3px solid #0e7490; outline-offset: 2px; border-radius: 8px; }
+.trade-pick .share-primary, .trade-pick .share-secondary { padding: 4px 8px; font-size: .72rem; white-space: nowrap; }
+/* 未所持カードモード: copies I do not hold */
+.deck-copy.is-unowned .deck-copy-open img { filter: grayscale(.85) brightness(1.08) opacity(.55); }
+.deck-copy.is-unowned .deck-copy-open { position: relative; }
+.deck-unowned-badge { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); padding: 1px 6px; border-radius: 999px; background: #475569e6; color: #fff; font-size: .62rem; font-weight: 700; white-space: nowrap; pointer-events: none; }
