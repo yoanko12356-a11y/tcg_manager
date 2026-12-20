@@ -400,3 +400,25 @@ body.deck-touch-dragging { -webkit-user-select: none; user-select: none; }
 .deck-zone-count { font-weight: 600; color: #64748b; font-variant-numeric: tabular-nums; }
 @media (max-width: 768px) { .deck-notes-body { max-height: none; } }
 @media (min-width: 769px) { .deck-editor-toolbar { flex-wrap: wrap; } }
+
+/* デッキ一覧：「⋯」をデッキ名の行の右端に */
+.deck-list-title-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.deck-list-title-row .deck-list-name { flex: 1 1 auto; min-width: 0; width: auto; margin: 0; }
+.deck-list-title-row .deck-menu-btn { position: static; flex: none; }
+.deck-list-item { padding-bottom: 12px; }
+@media (min-width: 769px) { .deck-menu { bottom: auto; top: calc(100% - 40px); } }
+/* 一覧のメニューから開くコンセプト・採用理由 */
+.deck-notes-dialog-body { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 16px; overflow-y: auto; max-height: calc(88vh - 60px); }
+.deck-notes-dialog-deck { font-weight: 700; color: #1f2937; margin: 0; }
+.deck-notes-dialog-concept, .deck-notes-dialog .deck-hero-note-text { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; resize: vertical; }
+.deck-notes-dialog .deck-hero-note { display: flex; gap: 10px; align-items: flex-start; }
+.deck-notes-dialog .deck-hero-note-card { width: 52px; flex: none; }
+.deck-notes-dialog .deck-hero-note-card img { width: 100%; border-radius: 3px; }
+.deck-notes-dialog-save { align-self: flex-end; padding: 8px 22px; border: 0; border-radius: 8px; background: #2563eb; color: #fff; font-weight: 700; font-size: 15px; }
+.deck-notes-dialog-save:disabled { background: #94a3b8; }
+/* デッキのカード（スマホ）：長押し＋上下スワイプで増減 */
+.deck-copy.is-swipe-held { transition: none; box-shadow: 0 8px 20px rgba(15, 23, 42, .28); z-index: 2; }
+.deck-copy .swipe-hint { position: absolute; inset: 4px 0 30%; z-index: 3; display: flex; flex-direction: column; justify-content: space-between; align-items: center; pointer-events: none; }
+.deck-copy .swipe-hint span { padding: 2px 8px; border-radius: 999px; background: #1e293bdd; color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap; transition: background .15s, transform .15s; }
+.deck-copy.is-swipe-up .swipe-up { background: #2563eb; transform: scale(1.12); }
+.deck-copy.is-swipe-down .swipe-down { background: #dc2626; transform: scale(1.12); }
