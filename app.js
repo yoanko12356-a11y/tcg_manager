@@ -696,6 +696,7 @@ const uniqueCheckbox = document.getElementById('uniqueModeCheckbox');
       });
     });
 
+    updateCountBadge(cardEl, Number(userCollection[card.name]) || 0); // コレクションの枚数
     container.appendChild(cardEl);
   });
 }
@@ -2839,6 +2840,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       });
 
+      updateCountBadge(cardEl, Number(userCollection[card.name]) || 0);
       drawerResultsGrid.appendChild(cardEl);
     });
   }
@@ -2965,6 +2967,12 @@ const drawerResults = document.getElementById('drawer-search-results');
 
   // スマホ：コレクションのカードを長押ししてから上下にスワイプすると1枚ずつ増減する。
   if (collectionGridEl) setupCollectionSwipe(collectionGridEl);
+  // カード追加画面（引き出し）の検索結果も同じ操作で増減できる。0枚まで減らせる。
+  const drawerGridEl = document.getElementById('drawer-search-results');
+  if (drawerGridEl) setupCollectionSwipe(drawerGridEl, {
+    allowZero: true,
+    onChange: () => { if (document.body.classList.contains('collection-mode')) renderCollectionCards(); }
+  });
    
 // ★★★★★ ほしいものリストへのドラッグ＆ドロップ ★★★★★
 
@@ -3199,11 +3207,15 @@ if (favoriteViewEl) {
 })();
 
 
-// ===== コレクション：長押ししてから上下にスワイプで枚数を増減（スマホ） =====
+// ===== 長押ししてから上下にスワイプで枚数を増減（スマホ） =====
 // 長押しするとカードの上下に ▲＋1 / ▼−1 が出る。上で1枚増やし、下で1枚減らす。
-// すぐに指を動かした時は普通のスクロール。最後の1枚は下スワイプでは減らさない（0にするのはカード詳細から）。
-function setupCollectionSwipe(grid) {
+// すぐに指を動かした時は普通のスクロール。
+// コレクション一覧では最後の1枚は下スワイプでは減らさない（0にするのはカード詳細から。一覧から消えてしまうため）。
+// カード追加画面（引き出し）では0まで減らせる（間違えて足した分を戻せるように）。
+function setupCollectionSwipe(grid, options = {}) {
+  const allowZero = Boolean(options.allowZero);
   const HOLD_MS = 220, MOVE_TOLERANCE = 8, TRIGGER = 44;
+  grid.classList.add('hold-swipe-grid');
   let g = null, suppressClick = false;
   const reset = () => {
     if (!g) return;
@@ -3225,8 +3237,9 @@ function setupCollectionSwipe(grid) {
       g.held = true;
       el.classList.add('is-swipe-held');
       const n = Number(userCollection[g.name]) || 0;
+      const off = allowZero ? n <= 0 : n <= 1;
       const hint = document.createElement('div'); hint.className = 'swipe-hint'; hint.setAttribute('aria-hidden', 'true');
-      hint.innerHTML = `<span class="swipe-up">▲ ＋1</span><span class="swipe-down${n <= 1 ? ' is-off' : ''}">${n <= 1 ? '▼ 最後の1枚' : '▼ −1'}</span>`;
+      hint.innerHTML = `<span class="swipe-up">▲ ＋1</span><span class="swipe-down${off ? ' is-off' : ''}">${off ? (allowZero ? '▼ 0枚' : '▼ 最後の1枚') : '▼ −1'}</span>`;
       el.append(hint);
       navigator.vibrate?.(15);
     }, HOLD_MS);
@@ -3255,25 +3268,50 @@ function setupCollectionSwipe(grid) {
     if (Math.abs(dy) < TRIGGER) return;
     const n = Number(userCollection[name]) || 0;
     const title = String(name).replace(/[(（][^()（）]*[)）]\s*$/, '').trim();
-    if (dy > 0 && n <= 1) {
-      showCollectionSwipeNote('最後の1枚はカード詳細から0にできます');
+    if (dy > 0 && n <= (allowZero ? 0 : 1)) {
+      if (!allowZero) showCollectionSwipeNote('最後の1枚はカード詳細から0にできます');
       el.classList.add('is-swipe-denied'); setTimeout(() => el.classList.remove('is-swipe-denied'), 400);
       return;
     }
     if (dy < 0 && n >= 999) return;
     const next = dy < 0 ? n + 1 : n - 1;
-    userCollection[name] = next;
+    if (next > 0) userCollection[name] = next; else delete userCollection[name];
     saveCollection();
-    const badge = el.querySelector('.card-count-badge');
-    if (badge) badge.textContent = `×${next}`;
+    updateCountBadge(el, next);
+    if (options.onChange) options.onChange(name, next);
     showCollectionSwipeNote(`${title}：${next}枚`);
   };
   grid.addEventListener('touchend', end);
   grid.addEventListener('touchcancel', reset);
-  // a hold-and-swipe must not also open the card detail
+  // a hold-and-swipe must not also open the card detail (or add a card in the drawer)
   grid.addEventListener('click', e => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; } }, true);
   grid.addEventListener('contextmenu', e => { if (e.target.closest('.card-item') && 'ontouchstart' in window) e.preventDefault(); });
 }
+// 検索結果・カード追加画面のカードに、コレクションの枚数のバッジを付ける（0枚なら付けない）。
+// コレクション一覧の大きいバッジ（常に表示）はそのまま。
+function updateCountBadge(el, n) {
+  let badge = el.querySelector('.card-count-badge');
+  if (!badge && n > 0) {
+    badge = document.createElement('div'); badge.className = 'card-count-badge is-owned-count';
+    el.prepend(badge);
+  }
+  if (!badge) return;
+  if (n > 0 || !badge.classList.contains('is-owned-count')) badge.textContent = `×${n}`;
+  else badge.remove();
+  if (badge.classList.contains('is-owned-count')) badge.title = `コレクションに${n}枚`;
+}
+function refreshCountBadges(container) {
+  if (!container) return;
+  container.querySelectorAll('.card-item[data-card-name]').forEach(el => updateCountBadge(el, Number(userCollection[el.dataset.cardName]) || 0));
+}
+document.addEventListener('tcg:collection-saved', () => {
+  refreshCountBadges(document.getElementById('search-results-grid'));
+  refreshCountBadges(document.getElementById('drawer-search-results'));
+});
+document.addEventListener('tcg:data-synced', () => {
+  refreshCountBadges(document.getElementById('search-results-grid'));
+  refreshCountBadges(document.getElementById('drawer-search-results'));
+});
 function showCollectionSwipeNote(text) {
   let note = document.getElementById('collection-swipe-note');
   if (!note) {
