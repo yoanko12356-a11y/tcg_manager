@@ -2074,7 +2074,12 @@ body.scan-open { overflow: hidden; }
 .scan-zoom[hidden] { display: none; }
 .scan-close { border: 0; background: #0006; color: #fff; width: 40px; height: 40px; border-radius: 50%; font-size: 26px; line-height: 40px; cursor: pointer; }
 .scan-frame { position: absolute; left: 50%; top: 48%; width: min(78vw, 520px); height: min(18vw, 120px); transform: translate(-50%, -50%); border: 3px solid #9dccdf; border-radius: 10px; box-shadow: 0 0 0 100vmax #0007; }
-.scan-help { position: absolute; left: 50%; top: calc(48% + min(9vw, 60px) + 14px); transform: translateX(-50%); width: min(86vw, 540px); margin: 0; font-size: .82rem; line-height: 1.5; text-align: center; text-shadow: 0 1px 3px #000; }
+.scan-guide { position: absolute; left: 50%; top: calc(48% + min(9vw, 60px) + 14px); transform: translateX(-50%); width: min(86vw, 540px); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.scan-help { margin: 0; font-size: .82rem; line-height: 1.5; text-align: center; text-shadow: 0 1px 3px #000; }
+.scan-help[hidden], .scan-tip[hidden], .scan-seen[hidden] { display: none; }
+.scan-tip { margin: 0; padding: 8px 12px; border-radius: 10px; background: #f59e0bee; color: #1f1300; font-size: .88rem; font-weight: 700; line-height: 1.45; text-align: center; }
+.scan-seen { margin: 0; max-width: 100%; padding: 3px 10px; border-radius: 6px; background: #0009; color: #cbd5e1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-frame.is-trouble { border-color: #f59e0b; }
 .scan-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 14px calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(#0000, #000c 30%); display: flex; flex-direction: column; gap: 8px; }
 .scan-bottom:not(:has(.scan-log-title)) { display: none; }
 .scan-head { position: absolute; left: 10px; right: 10px; top: calc(62px + env(safe-area-inset-top)); display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 12px; background: #000b; }

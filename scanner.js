@@ -73,7 +73,55 @@
     const best = Math.max(...[...found.values()].map(f => f.len));
     return { cards: [...found.values()].filter(f => f.len === best).map(f => f.card) };
   }
-  const core = { buildIndex, match, codeOf, fold, clean };
+  // ---------- advice when nothing is read ----------
+  // m: measurements of the last frames (see measure() below):
+  //   mean 0-255 brightness, glare = share of blown-out pixels, sharp = edge strength,
+  //   charH = median letter height / frame height (0 when no letters), edge = letters cut by the frame edge,
+  //   numberOnly = "57/60" was read but not the set code before it.
+  // Returns { key, text } for the most useful thing to change, in order of what blocks reading most.
+  const ADVICE = {
+    dark: '暗すぎます。明るい場所で読み取るか、照明の下にカードを置いてください。',
+    glare: '光が反射しています。カードを少し傾けて、型番に光が当たらないようにしてください。',
+    none: '型番が見つかりません。カード右下の番号（例：26RP2 U 35/77）を枠の中に入れてください。',
+    small: '文字が小さすぎます。もう少し近づけるか、右上のズームを上げてください。',
+    big: '近すぎます。もう少し離して、型番全体を枠に入れてください。',
+    cut: '型番が枠からはみ出しています。カードを少し動かして、番号全体を枠に入れてください。',
+    blur: 'ピントが合っていません。もう少し離して、カードと手を止めてください。',
+    setPart: '番号は読めています。左側の型番（例：26RP2）まで枠に入れてください。',
+    tilt: '読み取れません。カードを枠と平行にして、まっすぐ映してください。'
+  };
+  // Thresholds were set from test photos (tests/scanner-core.test.cjs has the measured values).
+  const SHARP_MIN = 40, FLAT_STD = 14;
+  function advise(m) {
+    if (!m) return null;
+    const pick = key => ({ key, text: ADVICE[key] });
+    if (m.mean < 55) return pick('dark');
+    if (m.glare > 0.12) return pick('glare');
+    if (m.charH > 0.33) return pick('big');
+    if (m.edge) return pick('cut');
+    if (m.numberOnly) return pick('setPart');
+    if (!m.charH) {
+      if (m.std < FLAT_STD) return pick('none');
+      if (m.inkH > 0 && m.inkH < 0.3) return pick('small'); // sharp letters, but only in a thin band
+      if (m.sharp < SHARP_MIN) return pick('blur');
+      return pick('none');
+    }
+    if (m.charH < 0.12) return pick('small');
+    if (m.sharp < SHARP_MIN) return pick('blur');
+    return pick('tilt');
+  }
+  // Whether the number part ("57/60") of some card was read even though no card matched.
+  function numberSeen(index, text) {
+    for (const line of String(text || '').split(/\n+/).map(l => fold(clean(l)))) {
+      for (let i = line.indexOf('/'); i >= 0; i = line.indexOf('/', i + 1)) {
+        for (let a = 1; a <= 4 && i - a >= 0; a++) for (let b = 1; b <= 4 && i + b < line.length; b++) {
+          if (index.has(line.slice(i - a, i + b + 1))) return true;
+        }
+      }
+    }
+    return false;
+  }
+  const core = { buildIndex, match, codeOf, fold, clean, advise, numberSeen, ADVICE };
   root.TCGScanCore = core;
   if (typeof module !== 'undefined' && module.exports) { module.exports = core; return; }
   if (typeof document === 'undefined') return;
@@ -123,13 +171,17 @@
     const frame = el('div', 'scan-frame'); frame.id = 'scan-frame';
     const help = el('p', 'scan-help', 'カード右下の番号（例：26RP2 U 35/77）を枠に入れてください。ピントが合う距離で大丈夫です。読めたら自動でコレクションに1枚追加します。枚数は上の − ／ ＋ で変えられます。');
     const status = el('p', 'scan-status'); status.id = 'scan-status';
+    // What the reader sees, and what to change when it cannot read (shown after a few failed frames).
+    const tip = el('p', 'scan-tip'); tip.id = 'scan-tip'; tip.hidden = true;
+    const seen = el('p', 'scan-seen'); seen.id = 'scan-seen'; seen.hidden = true;
     const result = el('div', 'scan-result'); result.id = 'scan-result';
     const log = el('div', 'scan-log'); log.id = 'scan-log';
     // The card just read is shown at the top, under the title bar, where it is not hidden by the hand
     // holding the phone; the count added on this screen can be changed there with − / ＋.
     const head = el('div', 'scan-head'); head.append(status, result);
     const bottom = el('div', 'scan-bottom'); bottom.append(log);
-    box.append(video, frame, top, head, help, bottom);
+    const guide = el('div', 'scan-guide'); guide.append(help, tip, seen);
+    box.append(video, frame, top, head, guide, bottom);
     document.body.append(box);
     return box;
   }
@@ -139,7 +191,7 @@
     const box = overlay();
     box.hidden = false; document.body.classList.add('scan-open');
     history = []; drawLog(); $('scan-result').replaceChildren();
-    recent = []; lastAdded = { name: '', at: 0, cleared: true };
+    recent = []; lastAdded = { name: '', at: 0, cleared: true }; misses = 0; samples = []; showTip(null); showSeen('');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setStatus('この端末・ブラウザではカメラを使えません。', true); return; }
     if (!ensureIndex()) { setStatus('カードデータを読み込み中です。少し待ってから開き直してください。', true); return; }
     setStatus('カメラを起動しています…');
@@ -204,17 +256,52 @@
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.filter = 'grayscale(1) contrast(1.6)';
     ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    // an unfiltered small copy for measuring light and focus
+    const raw = document.createElement('canvas'); raw.width = 240; raw.height = Math.max(1, Math.round(240 * sh / sw));
+    raw.getContext('2d', { willReadFrequently: true }).drawImage(video, sx, sy, sw, sh, 0, 0, raw.width, raw.height);
+    canvas._raw = raw;
     return canvas;
   }
+  // Brightness, blown-out share, contrast, focus (strong edges: 95th percentile of |Laplacian|) and the
+  // height of the area that has strong edges (letters), all from a small gray copy.
+  function measureImage(raw) {
+    const w = raw.width, h = raw.height, px = raw.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+    const g = new Float32Array(w * h); let sum = 0, sq = 0, blown = 0;
+    for (let i = 0; i < w * h; i++) { const v = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]; g[i] = v; sum += v; sq += v * v; if (v > 248) blown++; }
+    const mean = sum / (w * h), std = Math.sqrt(Math.max(0, sq / (w * h) - mean * mean));
+    const laps = [], rows = new Float32Array(h);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; const v = Math.abs(4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w]); laps.push(v); if (v > 60) rows[y]++; }
+    laps.sort((a, b) => a - b);
+    const sharp = laps.length ? laps[Math.floor(laps.length * 0.95)] : 0;
+    // rows with strong edges, ignoring the top and bottom 5% of them
+    const total = rows.reduce((a, v) => a + v, 0); let acc = 0, y0 = 0, y1 = 0;
+    for (let y = 0; y < h; y++) { acc += rows[y]; if (acc <= total * 0.05) y0 = y; if (acc <= total * 0.95) y1 = y; }
+    return { mean, glare: blown / (w * h), std, sharp, inkH: total ? (y1 - y0) / h : 0 };
+  }
+  // Letter size and whether letters touch the frame edge, from the reader's word boxes.
+  function measureWords(data, cw, ch) {
+    const words = [];
+    for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) for (const wd of l.words || []) {
+      const t = String(wd.text || '').replace(/[^A-Za-z0-9/]/g, '');
+      if (t.length >= 2 && wd.confidence > 30) words.push(wd.bbox);
+    }
+    if (!words.length) return { charH: 0, edge: false };
+    const hs = words.map(b => b.y1 - b.y0).sort((a, b) => a - b);
+    const mx = 0.05 * cw, my = 0.03 * ch;
+    const edge = words.some(b => b.x0 <= mx || b.x1 >= cw - mx || b.y0 <= my || b.y1 >= ch - my);
+    return { charH: hs[Math.floor(hs.length / 2)] / ch, edge };
+  }
   async function loop() {
-    while (running) {
+    while (running && !window.TCGScanner._stopLoop) {
       const started = Date.now();
       try {
         const p = PASSES[pass++ % PASSES.length];
         const canvas = grab(p.width);
         if (canvas) {
           await worker.setParameters({ tessedit_pageseg_mode: p.psm });
-          const { data } = await worker.recognize(canvas); handle(data.text);
+          const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
+          const read = handle(data.text);
+          learn(read, data, canvas);
         }
       } catch (e) { /* skip this frame */ }
       const wait = Math.max(120, 450 - (Date.now() - started));
@@ -229,11 +316,50 @@
     const name = cards.length === 1 ? cards[0].name : '';
     recent.push(name); if (recent.length > 3) recent.shift();
     if (lastAdded.name && !lastAdded.cleared && recent.length === 3 && recent.every(n => n !== lastAdded.name)) lastAdded.cleared = true;
-    if (cards.length > 1) { showChoices(cards); return; }
-    if (!name || recent.filter(n => n === name).length < 2) return;
-    if (name === lastAdded.name && (!lastAdded.cleared || Date.now() - lastAdded.at < 1500)) return;
+    if (cards.length > 1) { showChoices(cards); return true; }
+    if (!name) return false;
+    if (recent.filter(n => n === name).length < 2) return true;
+    if (name === lastAdded.name && (!lastAdded.cleared || Date.now() - lastAdded.at < 1500)) return true;
     add(cards[0], 1);
     lastAdded = { name, at: Date.now(), cleared: false };
+    return true;
+  }
+  // After several frames in a row without a card, say what to change. Measurements of the last
+  // frames are averaged so one bad frame does not flip the advice.
+  const MISSES_BEFORE_TIP = 4;
+  let misses = 0, samples = [];
+  function learn(read, data, canvas) {
+    showSeen(data.text);
+    if (read) { misses = 0; samples = []; showTip(null); return; }
+    const img = canvas._raw ? measureImage(canvas._raw) : { mean: 128, glare: 0, sharp: 99, std: 50, inkH: 0.5 };
+    const words = measureWords(data, canvas.width, canvas.height);
+    // "23BD5 57/" : the number runs off the right side of the frame
+    const cutOff = String(data.text || '').split(/\n+/).some(l => /\d\/\d?$/.test(fold(clean(l))));
+    samples.push({ ...img, ...words, edge: words.edge || cutOff, numberOnly: numberSeen(ensureIndex(), data.text) });
+    if (samples.length > 4) samples.shift();
+    if (++misses < MISSES_BEFORE_TIP) return;
+    const avg = k => samples.reduce((a, x) => a + x[k], 0) / samples.length;
+    const withLetters = samples.filter(x => x.charH);
+    showTip(advise({
+      mean: avg('mean'), glare: avg('glare'), sharp: avg('sharp'), std: avg('std'), inkH: avg('inkH'),
+      charH: withLetters.length * 2 >= samples.length ? withLetters.reduce((a, x) => a + x.charH, 0) / withLetters.length : 0,
+      edge: samples.filter(x => x.edge).length * 2 > samples.length,
+      numberOnly: samples.filter(x => x.numberOnly).length * 2 >= samples.length
+    }));
+  }
+  function showTip(tip) {
+    const box = $('scan-tip'), help = document.querySelector('.scan-help'); if (!box) return;
+    let text = tip ? tip.text : '';
+    // without a zoom button (many iPhones), only moving closer helps
+    if (tip && tip.key === 'small' && $('scan-zoom')?.hidden !== false) text = '文字が小さすぎます。ピントが合う範囲で、もう少し近づけてください。';
+    box.hidden = !tip; box.textContent = text; box.dataset.key = tip ? tip.key : '';
+    if (help) help.hidden = Boolean(tip);
+    $('scan-frame')?.classList.toggle('is-trouble', Boolean(tip));
+  }
+  function showSeen(text) {
+    const box = $('scan-seen'); if (!box) return;
+    const line = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    box.hidden = !line; box.textContent = line ? `読み取り中の文字：${line}` : '';
   }
   function collection() {
     return typeof userCollection !== 'undefined' && typeof saveCollection === 'function' ? userCollection : null;
@@ -295,7 +421,9 @@
     log.append(el('span', 'scan-log-title', `この画面で追加：${history.length}枚`));
   }
 
-  window.TCGScanner = { open: start, close: stop, _handle: handle, _ocr: async (canvas, psm) => { const w = await getWorker(); if (psm) await w.setParameters({ tessedit_pageseg_mode: psm }); return w.recognize(canvas); } };
+  window.TCGScanner = { open: start, close: stop, _handle: handle, _learn: learn, _measureImage: measureImage,
+    _lastSample: () => samples[samples.length - 1], _resetTips: () => { misses = 0; samples = []; recent = []; showTip(null); },
+    _ocrFull: async (canvas, psm) => { const w = await getWorker(); if (psm) await w.setParameters({ tessedit_pageseg_mode: psm }); return w.recognize(canvas, {}, { text: true, blocks: true }); }, _ocr: async (canvas, psm) => { const w = await getWorker(); if (psm) await w.setParameters({ tessedit_pageseg_mode: psm }); return w.recognize(canvas); } };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('scan-overlay') && !$('scan-overlay').hidden) stop(); });
   function bind() { $('scan-open')?.addEventListener('click', start); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();

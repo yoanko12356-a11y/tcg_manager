@@ -53,3 +53,24 @@ test('scanner: D read as 0 and the boxed rarity read as a digit (23BD5 Ⓒ 57/60
   assert.equal(S.match(i3, '57/60').cards.length, 0);
   assert.equal(S.match(i3, '23805 123 57/60').cards.length, 0);
 });
+test('scanner: advice when nothing is read (values measured from test photos)', () => {
+  const base = { mean: 140, glare: 0, std: 45, sharp: 60, inkH: 0.3, charH: 0, edge: false, numberOnly: false };
+  const key = m => S.advise({ ...base, ...m }).key;
+  assert.equal(key({ mean: 29, std: 10, sharp: 17 }), 'dark');
+  assert.equal(key({ glare: 0.53 }), 'glare');
+  assert.equal(key({ sharp: 14, inkH: 0 }), 'blur');
+  assert.equal(key({ std: 15, sharp: 3, inkH: 0.18 }), 'small');
+  assert.equal(key({ charH: 0.39, numberOnly: true }), 'big');
+  assert.equal(key({ charH: 0.19, edge: true }), 'cut');
+  assert.equal(key({ std: 8.6, sharp: 9 }), 'none');
+  assert.equal(key({ numberOnly: true }), 'setPart');
+  assert.equal(key({ charH: 0.2 }), 'tilt');
+  assert.equal(S.advise(null), null);
+});
+test('scanner: the number part is noticed even with letters stuck to it', () => {
+  const i4 = S.buildIndex([{ name: 'フェアリー・Re:ライフ(DM23BD5 57/60)' }]);
+  assert.ok(S.numberSeen(i4, 'B57/60 EE TL'));
+  assert.ok(S.numberSeen(i4, '3805357/60'));
+  assert.ok(!S.numberSeen(i4, 'RE EX'));
+  assert.ok(!S.numberSeen(i4, '12/77'));
+});
