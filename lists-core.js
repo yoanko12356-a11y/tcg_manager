@@ -20,6 +20,16 @@
     wanted[name] = Math.min(999, num(wanted[name]) + add);
     return add;
   }
+  // The same for a whole deck. names: one card name per copy; the printing with most copies is the one wanted.
+  function wantAllMissing(wanted, owned, names) {
+    const cards = new Map(); let added = 0;
+    for (const name of names) { const c = cards.get(title(name)) || new Map(); c.set(name, (c.get(name) || 0) + 1); cards.set(title(name), c); }
+    for (const c of cards.values()) {
+      const list = [...c].sort((a, b) => b[1] - a[1]);
+      added += wantMissing(wanted, owned, list[0][0], list.reduce((n, e) => n + e[1], 0));
+    }
+    return added;
+  }
   // n copies arrived: take them off the wanted list, the same printing first. Returns the changed names.
   function arrive(wanted, name, n) {
     const t = title(name), changed = [];
@@ -47,5 +57,5 @@
     }
     return [...changed];
   }
-  return { title, total, wantMissing, arrive, settle };
+  return { title, total, wantMissing, wantAllMissing, arrive, settle };
 });

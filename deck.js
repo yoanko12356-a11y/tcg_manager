@@ -333,6 +333,7 @@
     }
     }
     updateSearchBadges();
+    refreshWantAll(unowned.size);
     const toggle = $('deck-unowned-toggle');
     toggle.textContent = unownedMode && unowned.size ? `未所持カードモード（${unowned.size}枚）` : '未所持カードモード';
   }
@@ -548,6 +549,21 @@
     $('deck-unowned-toggle').setAttribute('aria-pressed', String(unownedMode));
     try { localStorage.setItem(UNOWNED_KEY, unownedMode ? '1' : '0'); } catch (e) { /* not remembered */ }
   }
+  // 未所持カードモード: puts every missing copy of the deck on the wanted list at once (what is already there counts).
+  const deckNames = () => draft.cards.map(c => (resolved(c.cardKey) || {}).name).filter(Boolean);
+  function refreshWantAll(missing) {
+    const b = $('deck-want-all'), stores = ownedStores(), L = window.TCGListsCore;
+    b.hidden = !unownedMode || !missing || !L || !stores.favorite || !stores.collection; if (b.hidden) return;
+    const n = L.wantAllMissing({ ...stores.favorite.map }, stores.collection.map, deckNames());
+    b.disabled = !n; b.textContent = n ? `未所持${n}枚をほしいものに追加` : '未所持はほしいものに追加済み';
+  }
+  function wantAll() {
+    const stores = ownedStores(), L = window.TCGListsCore; if (!draft || !L || !stores.favorite || !stores.collection) return;
+    const map = stores.favorite.map, before = { ...map }, n = L.wantAllMissing(map, stores.collection.map, deckNames());
+    if (!n) return;
+    try { stores.favorite.save(); emit('tcg:lists-changed', { list: 'favorite' }); renderEditor(); feedback(`足りない${n}枚をほしいものに追加しました。`); }
+    catch (e) { Object.keys(map).forEach(k => delete map[k]); Object.assign(map, before); feedback('ほしいものに保存できませんでした。' + e.message, true); }
+  }
   function wantIfUnowned(card) {
     const stores = ownedStores(), L = window.TCGListsCore;
     if (!unownedMode || !draft || !L || !stores.favorite || !stores.collection || !card || !card.name) return '';
@@ -621,6 +637,39 @@
     renderEditor(); refreshQuantity(); drawVersions();
     feedback(`${C.title(card)}${C.count(draft, selected)}枚を全部 ${C.snapshot(card).product_code} にしました。`);
   }
+  // Whole deck: every card that the set of the card being shown also has is changed to its printing from that set.
+  // Can be taken back until the deck's cards change again.
+  let alignUndo = null;
+  const cardsSign = () => JSON.stringify([draft.id, draft.cards.map(c => c.id + c.cardKey)]);
+  function setMatches() {
+    const card = draft && selected && catalog.get(selected), V = window.TCGVersions; if (!card || !V) return [];
+    const list = [...new Set(draft.cards.map(c => c.cardKey))].filter(k => k !== selected).map(k => catalog.get(k)).filter(c => c && C.title(c) !== C.title(card));
+    return V.matchSet(list, card, allCards);
+  }
+  function refreshAlignAll() {
+    const b = $('deck-align-all'), card = draft && selected && catalog.get(selected), V = window.TCGVersions, set = card && V ? V.setOf(card) : '';
+    const undo = Boolean(alignUndo && draft && alignUndo.sign === cardsSign());
+    b.hidden = !undo && (!set || !draft.cards.length); b.disabled = false; if (b.hidden) return;
+    if (undo) { b.textContent = 'デッキ全体のバージョンを元に戻す'; return; }
+    const n = setMatches().reduce((sum, [from]) => sum + C.count(draft, C.cardKey(from)), 0);
+    b.disabled = !n; b.textContent = n ? `デッキ全体を ${set} 版に合わせる（ほか${n}枚）` : `ほかのカードに合わせられる ${set} 版はありません`;
+  }
+  function alignAll() {
+    if (!draft || !selected) return;
+    if (alignUndo && alignUndo.sign === cardsSign()) {
+      const b = alignUndo.before; alignUndo = null;
+      Object.assign(draft, C.clone({ cards: b.cards, cardSnapshots: b.cardSnapshots }));
+      ['heroCardKeys', 'coverCardKey', 'heroNotes'].forEach(k => { if (b[k] === undefined) delete draft[k]; else draft[k] = C.clone(b[k]); });
+      renderEditor(); refreshQuantity(); drawVersions(); feedback('デッキ全体のバージョンを元に戻しました。'); return;
+    }
+    const pairs = setMatches(); if (!pairs.length) return;
+    const before = C.clone(draft), set = window.TCGVersions.setOf(catalog.get(selected)); let n = 0;
+    pairs.forEach(([from, to]) => { const key = C.cardKey(from); n += C.count(draft, key); C.switchVersion(draft, key, to, faceFor(to, C.faceOf(draft, key)?.index)); });
+    alignUndo = { before, sign: cardsSign() };
+    const rest = draft.cards.filter(c => { const card = catalog.get(c.cardKey); return !card || window.TCGVersions.setOf(card) !== set; }).length;
+    renderEditor(); refreshQuantity(); drawVersions();
+    feedback(`${n}枚を ${set} 版にしました。` + (rest ? `${set} 版がない${rest}枚はそのままです。` : ''));
+  }
   function chooseVersion(card) {
     const key = C.cardKey(card), from = selected, side = shownFace;
     if (!draft || key === from) return;
@@ -674,7 +723,7 @@
     $('deck-set-cover').textContent = active ? '★' : '☆';
     $('deck-set-cover').title = n === 0 ? 'デッキに採用すると主役に設定できます' : active ? '主役から外す' : '主役に設定';
     $('deck-set-cover').setAttribute('aria-pressed', String(active));
-    refreshFaceButton(); refreshAlign(); refreshOwned();
+    refreshFaceButton(); refreshAlign(); refreshAlignAll(); refreshOwned();
   }
   // Collection/favorite live in app.js (keyed by full card name). They are absent in the minimal test host.
   function ownedStores() {
@@ -934,6 +983,7 @@
     $('deck-card-dialog').addEventListener('click', e => { if (e.target === $('deck-card-dialog')) { const r = e.target.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDialog(); } });
     $('deck-use-face').addEventListener('click', applyShownFace);
     $('deck-align-version').addEventListener('click', alignVersions);
+    $('deck-align-all').addEventListener('click', alignAll);
     $('deck-versions-toggle').addEventListener('click', () => { $('deck-versions-toggle').setAttribute('aria-expanded', String($('deck-versions-toggle').getAttribute('aria-expanded') !== 'true')); drawVersions(); });
     $('deck-quantity-minus').addEventListener('click', () => changeQuantity(C.count(draft, selected) - 1));
     $('deck-quantity-plus').addEventListener('click', () => changeQuantity(C.count(draft, selected) + 1));
@@ -952,6 +1002,7 @@
     $('deck-concept').addEventListener('input', () => { if (!draft) return; C.setConcept(draft, $('deck-concept').value); updateSaveState(); });
     try { unownedMode = localStorage.getItem(UNOWNED_KEY) === '1'; } catch (e) { /* off */ }
     $('deck-unowned-toggle').setAttribute('aria-pressed', String(unownedMode));
+    $('deck-want-all').addEventListener('click', wantAll);
     $('deck-unowned-toggle').addEventListener('click', () => {
       setUnownedMode(!unownedMode); renderEditor();
       feedback(unownedMode ? '未所持カードモードをオンにしました。持っていないカードは薄いグレーで表示し、追加したときに足りない枚数をほしいものに入れます。' : '未所持カードモードをオフにしました。持っているかどうかは区別しません。');

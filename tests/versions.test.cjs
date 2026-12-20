@@ -22,3 +22,14 @@ test('switching the version keeps copies, place, hero and note; joins copies alr
   assert.deepEqual(C.heroes(d), [C.cardKey(a)]); assert.equal(C.heroNote(d, C.cardKey(a)), '主役'); C.validate(d);
   assert.throws(() => C.switchVersion(d, C.cardKey(a), other, null));
 });
+test('matching the whole deck to a set: same kind first, cards the set lacks stay', () => {
+  const by = code => all.find(c => V.code(c) === code), titleOf = c => C.title(c);
+  const model = by('DM25RP1 DM1㊙/DM1'), old = ['DM1 8/110', 'DM6 110/110'].map(by);
+  const set = all.filter(c => V.setOf(c) === 'DM25RP1'), plain = set.find(c => V.isPlain(c) && set.some(o => titleOf(o) === titleOf(c) && /㊙/.test(V.code(o)) && !/超/.test(V.code(o))));
+  const out = V.matchSet([...old, plain], model, all);
+  assert.ok(out.every(([a, b]) => titleOf(a) === titleOf(b) && V.setOf(b) === 'DM25RP1'));
+  const back = V.matchSet(set.filter(c => titleOf(c) === titleOf(plain) && !V.isPlain(c)), by('DM25RP1 1/77') || plain, all);
+  assert.ok(back.length && back.every(([, b]) => V.isPlain(b)), 'from ㊙ to ordinary within the set');
+  const m = V.matchSet(old, by('DMEX01 1/80'), all); assert.deepEqual(m.map(([, b]) => V.code(b)), ['DMEX01 1/80', 'DMEX01 G10/G10']);
+  assert.deepEqual(V.matchSet(old, by('DM5 24/55'), all), []);
+});

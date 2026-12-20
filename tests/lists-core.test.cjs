@@ -23,3 +23,10 @@ test('losing cards or swapping a printing is not an arrival', () => {
   assert.deepEqual(L.settle(wanted, { [A]: 1 }, { [A2]: 1 }), []);
   assert.deepEqual(wanted, { [A]: 2 });
 });
+
+test('a whole deck: adds only what neither the collection nor the wanted list covers', () => {
+  const L2 = require('../lists-core'), wanted = { 'A(1)': 1 }, owned = { 'A(2)': 1, 'B(1)': 4 };
+  const names = ['A(1)', 'A(1)', 'A(1)', 'A(3)', 'B(1)', 'B(1)', 'C(1)', 'C(2)', 'C(2)'];
+  assert.equal(L2.wantAllMissing(wanted, owned, names), 5); assert.deepEqual(wanted, { 'A(1)': 3, 'C(2)': 3 });
+  assert.equal(L2.wantAllMissing(wanted, owned, names), 0);
+});

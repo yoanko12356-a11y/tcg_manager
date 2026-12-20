@@ -58,5 +58,22 @@
   }
   // Every printing of this card, in the order above.
   function of(card, all) { prepare(all); const name = title(card); return all.filter(c => title(c) === name).sort(compare); }
-  return { unique, of, code, isPlain };
+  const setOf = card => code(card).split(' ')[0];
+  // Ordinary numbers are one kind; ㊙, 超, TF, SP … are a kind each.
+  const kindOf = card => (isPlain(card) ? '' : (code(card).split(' ')[1] || '').split('/')[0].replace(/\d+/g, '#'));
+  // For each of `cards`, its printing from the set `model` is in: the same kind (㊙ with ㊙ …) if there is one, else an
+  // ordinary one, else any. Cards that set does not have, and those that fit already, are left out. → [[card, printing]]
+  function matchSet(cards, model, all) {
+    prepare(all);
+    const set = setOf(model), kind = kindOf(model), names = new Map(cards.map(c => [title(c), []])), out = [];
+    if (!set) return out;
+    for (const c of all) if (setOf(c) === set && names.has(title(c))) names.get(title(c)).push(c);
+    const fit = c => (setOf(c) !== set ? 3 : kindOf(c) === kind ? 0 : isPlain(c) ? 1 : 2);
+    for (const card of cards) {
+      const best = names.get(title(card)).sort((a, b) => fit(a) - fit(b) || compare(a, b))[0];
+      if (best && fit(best) < fit(card)) out.push([card, best]);
+    }
+    return out;
+  }
+  return { unique, of, matchSet, setOf, code, isPlain };
 });

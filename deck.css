@@ -458,3 +458,7 @@ body.deck-touch-dragging { -webkit-user-select: none; user-select: none; }
   .deck-card-dialog .deck-dialog-media { max-height: calc(84vh - 40px); overflow-y: auto; scrollbar-width: thin; }
   .deck-card-dialog .deck-dialog-media > * { flex-shrink: 0; }
 }
+.deck-card-dialog .deck-use-face + .deck-use-face { margin-top: 8px; }
+.deck-card-dialog #deck-align-all:disabled { background: #f8fafc; border-color: #e2e8f0; color: #64748b; opacity: 1; }
+#deck-want-all:not([hidden]):not(:disabled) { border-color: #df4382; color: #b5215f; font-weight: 700; }
+#deck-want-all[hidden] { display: none; }
