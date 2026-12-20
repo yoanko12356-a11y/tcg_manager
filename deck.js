@@ -139,7 +139,7 @@
       name.addEventListener('change', () => renameDeck(deck, name));
       const state = C.status(deck);
       const extra = C.zones(deck).filter(z => z.id !== 'main').map(z => `${z.label.replace('ゾーン', '')}${z.count}枚`).join('・');
-      const meta = [el('p', 'deck-list-meta', `${state.count}/40枚　${state.label}${extra ? '　＋' + extra : ''}`)];
+      const meta = [el('p', 'deck-list-meta', `${state.count}/${state.max}枚　${state.label}${extra ? '　＋' + extra : ''}`)];
       const heroNames = C.heroes(deck).map(k => C.title(deck.cardSnapshots[k] || {})).filter(Boolean);
       if (heroNames.length) { const label = el('p', 'deck-cover-label', '★ ' + heroNames.join('・')); label.title = '主役：' + heroNames.join('、'); meta.push(label); }
       const shareNote = window.TCGDeckShare?.listNote?.(deck.id);
@@ -258,6 +258,8 @@
     const quiet = Boolean(opts && opts.quiet);
     const name = $('deck-name').value.trim();
     if (!name) { feedback('デッキ名を入力してください。', true); $('deck-name').focus(); return; }
+    const problem = C.saveProblem(draft);
+    if (problem) { feedback(problem, true); return; }
     try {
       if (storageError) throw new Error(storageError);
       const current = C.read(localStorage), existing = current.find(d => d.id === draft.id);
@@ -269,7 +271,7 @@
       draft = next; decks = current; loadedVersion = JSON.stringify(next); savedSignature = JSON.stringify(next);
       if (document.activeElement !== $('deck-name')) $('deck-name').value = name;
       renderEditor();
-      if (!quiet) feedback(C.status(next).isForty ? '保存しました。40枚です。' : '下書きとして保存しました。' + C.status(next).label);
+      if (!quiet) feedback(C.status(next).isFull ? `保存しました。${C.status(next).max}枚です。` : '下書きとして保存しました。' + C.status(next).label);
       emit('tcg:deck-saved', { deck: C.clone(next) });
       return true;
     } catch (e) { feedback('保存できませんでした。編集中の内容はそのまま残っています。' + e.message, true); }
@@ -277,9 +279,9 @@
   function renderEditor() {
     if (!draft) return;
     const state = C.status(draft);
-    $('deck-count').textContent = `${state.count}/40枚`;
+    $('deck-count').textContent = `${state.count}/${state.max}枚`;
     $('deck-count').title = state.label;
-    $('deck-count').setAttribute('aria-label', `${state.count}/40枚、${state.label}`);
+    $('deck-count').setAttribute('aria-label', `${state.count}/${state.max}枚、${state.label}`);
     $('deck-count').classList.toggle('is-over', state.excess > 0);
     $('deck-state').textContent = state.label;
     $('deck-state').classList.toggle('is-over', state.excess > 0);
@@ -290,7 +292,7 @@
     $('deck-rule-alert').hidden = !issues.length;
     $('deck-rule-alert').textContent = issues.length ? (issues.length > 1 ? `ルール確認 ${issues.length}件` : issues[0]) : '';
     $('deck-rule-alert').title = issues.join('\n');
-    $('deck-tab-count').textContent = `${state.count}/40`;
+    $('deck-tab-count').textContent = `${state.count}/${state.max}`;
     $('deck-tab-count').classList.toggle('is-over', state.excess > 0);
     renderStats(); renderNotes();
     const grid = $('deck-copies'); grid.replaceChildren();
@@ -522,6 +524,8 @@
   }
   function addToDeck(data) {
     const card = data?.kind === 'catalog' ? catalog.get(data.key) : null;
+    const problem = card && draft && C.addProblem(draft, card);
+    if (problem) { feedback(problem, true); return; }
     if (card && draft) { C.add(draft, card); renderEditor(); feedback(C.title(card) + 'を1枚追加しました。' + wantIfUnowned(card)); }
   }
   // 未所持カードモード: while it is on, adding a card also puts the copies I am missing on the wanted list.
@@ -645,7 +649,8 @@
   function changeQuantity(n) {
     if (!draft || !selected) return;
     const card = resolved(selected);
-    const more = n > C.count(draft, selected);
+    const extra = n - C.count(draft, selected), more = extra > 0, problem = more && C.addProblem(draft, card, extra);
+    if (problem) { feedback(problem, true); refreshQuantity(); return; }
     try { C.setQuantity(draft, card, n); const note = more ? wantIfUnowned(card) : ''; renderEditor(); refreshQuantity(); feedback(C.title(card) + 'の採用枚数を変更しました。' + note); }
     catch (e) { feedback(e.message, true); refreshQuantity(); }
   }
@@ -653,6 +658,8 @@
     if (!draft) return;
     const card = catalog.get(key) || resolved(key), n = C.count(draft, key) + delta;
     if (!card || n < 0) return;
+    const problem = delta > 0 && C.addProblem(draft, card, delta);
+    if (problem) { feedback(problem, true); return; }
     try { C.setQuantity(draft, card, n); renderEditor(); feedback(`${C.title(card)}：${n}枚` + (delta > 0 && wantIfUnowned(card) || '').replace(/^(?=.)/, '。')); }
     catch (e) { feedback(e.message, true); }
   }
@@ -807,7 +814,7 @@
   }
   function requestSearch() { clearTimeout(queryTimer); queryTimer = setTimeout(renderSearch, 160); }
   function setQuery(query) { $('deck-query').value = query; requestSearch(); }
-  function indexCatalog() { catalog = new Map(allCards.map(card => [C.cardKey(card), card])); C.setTypeLookup(key => catalog.get(key)?.card_type); if (draft) { renderSearch(); renderEditor(); } else if (!$('deck-list-view').hidden) renderList(); }
+  function indexCatalog() { catalog = new Map(allCards.map(card => [C.cardKey(card), card])); C.setTypeLookup(key => catalog.get(key)?.card_type); C.setLimits(allCards); if (draft) { renderSearch(); renderEditor(); } else if (!$('deck-list-view').hidden) renderList(); }
   function init() {
     document.querySelectorAll('[data-tab="deck"]').forEach(b => b.addEventListener('click', () => switchView('deck')));
     civilizationIcons.forEach(([name, icon]) => {
@@ -916,8 +923,7 @@
   function createDeckWith(cards) {
     createDeck();
     if (!draft) return false;
-    const list = (cards || []).filter(Boolean);
-    list.forEach(card => C.add(draft, card));
+    const list = (cards || []).filter(card => card && !C.addProblem(draft, card) && C.add(draft, card));
     renderEditor();
     feedback(`${list.length}種類のカードを入れた新しいデッキです。デッキ名を付けて保存してください。`);
     return true;

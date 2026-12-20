@@ -27,10 +27,10 @@
   // Things the user may want to finish: card count, and anything the deck rules do not allow.
   function deckIssues(deck) {
     const C = window.TCGDeckCore, s = C.status(deck), issues = [];
-    if (s.count < 40) issues.push(`あと${40 - s.count}枚`);
-    if (s.count > 40) issues.push(`${s.count - 40}枚超過`);
+    if (s.count < s.max) issues.push(`あと${s.max - s.count}枚`);
+    if (s.excess) issues.push(`${s.excess}枚超過`);
     issues.push(...C.ruleIssues(deck));
-    return { count: s.count, issues };
+    return { count: s.count, max: s.max, issues };
   }
 
   function renderDecks() {
@@ -53,11 +53,11 @@
       if (cover) art.append(img(cover.image_url, ''));
       else art.append(el('span', 'home-deck-plus', '＋'));
       const info = deckIssues(deck);
-      const meta = el('span', 'home-deck-meta', `${info.count}/40枚`);
+      const meta = el('span', 'home-deck-meta', `${info.count}/${info.max}枚`);
       const name = el('span', 'home-deck-name', deck.name);
       tile.append(art, name, meta);
       if (info.issues.length) tile.append(el('span', 'home-deck-todo', info.issues.join('・')));
-      else tile.append(el('span', 'home-deck-done', '40枚そろっています'));
+      else tile.append(el('span', 'home-deck-done', `${info.max}枚そろっています`));
       tile.addEventListener('click', () => window.TCGDeckUI?.openDeck(deck.id));
       row.append(tile);
     });

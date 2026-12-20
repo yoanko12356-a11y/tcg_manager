@@ -71,8 +71,8 @@ test('concept and hero notes: saved, limited, merged, and dropped with the card'
 test('zones: 超次元 and 超GR are counted apart from the 40 cards, with their own limits', () => {
   const d = C.create(), card = (n, type) => ({ id: n, name: `${type}${n}(X ${n})`, card_type: [type] });
   for (let i = 0; i < 40; i++) C.add(d, card(i, 'クリーチャー'));
-  C.add(d, card(50, 'ドラグハート・ウエポン')); C.add(d, card(51, 'サイキック・クリーチャー')); C.add(d, card(52, '禁断の鼓動'));
-  assert.equal(C.status(d).isForty, true);
+  C.add(d, card(50, 'ドラグハート・ウエポン')); C.add(d, card(51, 'サイキック・クリーチャー')); C.add(d, card(52, '最終禁断フィールド'));
+  assert.equal(C.status(d).isFull, true);
   assert.deepEqual(C.zones(d).map(z => [z.id, z.count]), [['main', 40], ['hyper', 2], ['start', 1]]);
   assert.deepEqual(C.ruleIssues(d), []);
   for (let i = 0; i < 3; i++) C.add(d, card(60, 'GRクリーチャー'));
@@ -84,6 +84,29 @@ test('zones: 超次元 and 超GR are counted apart from the 40 cards, with their
   assert.equal(C.zones(old).length, 1);
   C.setTypeLookup(key => (key === 'id:51' ? ['サイキック・クリーチャー'] : ['クリーチャー']));
   assert.equal(C.zoneOf(old, 'id:51'), 'hyper'); C.setTypeLookup(null);
+});
+
+test('deck rules: ドキンダムX is one of the 40, 13番目の計画 adds 5 each, copies stop at the limit', () => {
+  const c = (id, name, type = 'クリーチャー', text = '') => ({ id, name: `${name}(X ${id})`, card_type: [type], text: [text] });
+  const x = c(1, '禁断 ～封印されしX～', '禁断の鼓動', 'この鼓動は、ゲーム開始時、封印を６つ付けてバトルゾーンに置く。'), plan = c(2, '13番目の計画', 'ルール・プラス サイキック・クリーチャー');
+  const many = c(3, '遊撃師団 ニッカ', 'クリーチャー', '《遊撃師団 ニッカ》は、４枚より多くデッキに入れることができる。'), many2 = c(4, 'O・HA・NA・P', 'クリーチャー', 'このカードは、４枚以上デッキに入れることができる。');
+  const one = c(5, '黒ひげ危機一発', 'クリーチャー', 'このカードはデッキに１枚だけ入れることができる。'), gr = c(6, 'メタルポンの助', 'GRクリーチャー', 'このカードは、２枚より多く超GRに入れることができる。');
+  const n = c(7, '普通'), n2 = c(8, '普通'), g = c(9, '普通GR', 'GRクリーチャー'), star = c(10, 'FORBIDDEN STAR ～世界最後の日～', '最終禁断フィールド');
+  C.setLimits([x, plan, many, many2, one, gr, n, n2, g, star]);
+  const d = C.create();
+  C.add(d, x); C.add(d, star); assert.equal(C.status(d).count, 1);
+  assert.match(C.addProblem(d, x), /1枚まで/); assert.match(C.addProblem(d, star), /1枚まで/);
+  const old = C.clone(d); old.cardSnapshots['id:1'].zone = 'start'; assert.equal(C.status(old).count, 1, 'old snapshots too');
+  for (let i = 0; i < 3; i++) C.add(d, n);
+  assert.equal(C.addProblem(d, n2), ''); C.add(d, n2); assert.match(C.addProblem(d, n), /「普通」は4枚まで/, 'printings count together');
+  for (const card of [many, many2]) assert.equal(C.addProblem(d, card, 20), '');
+  assert.match(C.addProblem(d, one, 2), /1枚まで/); assert.match(C.addProblem(d, g, 3), /2枚まで/); assert.equal(C.addProblem(d, gr, 12), '');
+  for (let i = 0; i < 36; i++) C.add(d, many);
+  assert.equal(C.status(d).count, 41); assert.match(C.saveProblem(d), /1枚減らす/);
+  C.add(d, plan); assert.equal(C.deckSize(d), 45); assert.equal(C.saveProblem(d), ''); assert.match(C.status(d).label, /あと4枚/);
+  C.add(d, plan); assert.equal(C.deckSize(d), 50); assert.match(C.addProblem(d, plan, 3), /4枚まで/);
+  C.setQuantity(d, plan, 0); assert.match(C.saveProblem(d), /40枚を超えて/);
+  C.setLimits([]);
 });
 
 test('broken hero or old shortlist data is rejected instead of being overwritten', () => {

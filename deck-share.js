@@ -646,31 +646,46 @@
   async function decline(s) {
     try { await rpc('decide_suggestion', { sug_id: s.id, adopt: false }); drawPanel(); } catch (e) { UI().feedback(friendly(e), true); }
   }
+  // Takes `outs` from the deck and puts `ins` in. Returns how many of the outs were not there.
+  function swap(d, core, resolved, outs, ins) {
+    let missing = 0;
+    (outs || []).forEach(o => { for (let i = 0; i < o.count; i++) { const copy = d.cards.findLast(c => c.cardKey === o.key); if (copy) core.remove(d, copy.id); else missing++; } });
+    (ins || []).forEach(o => { const card = cardFromKey(o.key, o, resolved); for (let i = 0; i < o.count; i++) core.add(d, card); });
+    return missing;
+  }
+  // Tried on a copy first, so nothing is decided when the result would break the limits (same name, deck size).
+  function swapProblem(outs, ins) {
+    const core = C(), d = UI().current(); if (!d) return '';
+    const none = () => null; swap(d, core, none, outs, []);
+    for (const o of ins || []) {
+      const card = cardFromKey(o.key, o, none), problem = core.addProblem(d, card, o.count);
+      if (problem) return problem;
+      swap(d, core, none, [], [o]);
+    }
+    const over = core.status(d);
+    return over.excess ? `変更するとデッキが${over.count}枚になり、${over.max}枚を超えます。先に${over.excess}枚抜いてください。` : '';
+  }
   // Undo an adopted suggestion: the IN cards come out of the deck and the OUT cards go back in.
   async function unadopt(s) {
-    const ui = UI();
+    const ui = UI(), problem = swapProblem(s.ins, s.outs);
+    if (problem) { ui.feedback(problem, true); return; }
     if (!window.confirm('この提案を見送りに変更しますか？\n提案で入れたカードをデッキから抜き、抜いたカードを戻します。')) return;
     if (ui.isDirty() && !window.confirm('保存していない変更があります。まとめて保存しますか？')) return;
     // The decision is changed on the server first, so the deck is only touched once that has worked.
     try { await rpc('redecide_suggestion', { sug_id: s.id, adopt: false }); } catch (e) { ui.feedback(friendly(e), true); return; }
     let missing = 0;
-    ui.editDraft((d, { C: core, resolved }) => {
-      (s.ins || []).forEach(o => { for (let i = 0; i < o.count; i++) { const copy = d.cards.findLast(c => c.cardKey === o.key); if (copy) core.remove(d, copy.id); else missing++; } });
-      (s.outs || []).forEach(o => { const card = cardFromKey(o.key, o, resolved); for (let i = 0; i < o.count; i++) core.add(d, card); });
-    });
+    ui.editDraft((d, { C: core, resolved }) => { missing = swap(d, core, resolved, s.ins, s.outs); });
     ui.save();
     ui.feedback(`${s.author_name || ''}さんの提案を見送りに変更し、デッキを戻しました。` + (missing ? `（入れたカードのうち${missing}枚はデッキにありませんでした）` : ''));
     drawPanel();
   }
   async function adopt(s, redo) {
-    const ui = UI();
+    const ui = UI(), problem = swapProblem(s.outs, s.ins);
+    if (problem) { ui.feedback(problem, true); return; }
     if (ui.isDirty() && !window.confirm('保存していない変更があります。提案を入れて、まとめて保存しますか？')) return;
     if (redo) { try { await rpc('redecide_suggestion', { sug_id: s.id, adopt: true }); } catch (e) { ui.feedback(friendly(e), true); return; } }
     let missing = 0;
-    ui.editDraft((d, { C: core, resolved }) => {
-      (s.outs || []).forEach(o => { for (let i = 0; i < o.count; i++) { const copy = d.cards.findLast(c => c.cardKey === o.key); if (copy) core.remove(d, copy.id); else missing++; } });
-      (s.ins || []).forEach(o => { const card = cardFromKey(o.key, o, resolved); for (let i = 0; i < o.count; i++) core.add(d, card); });
-    });
+    ui.editDraft((d, { C: core, resolved }) => { missing = swap(d, core, resolved, s.outs, s.ins); });
     if (!ui.save() && !redo) return;
     if (!redo) { try { await rpc('decide_suggestion', { sug_id: s.id, adopt: true }); } catch (e) { ui.feedback(friendly(e), true); } }
     ui.feedback(`${s.author_name || ''}さんの提案を採用しました。` + (missing ? `（抜くカードのうち${missing}枚はデッキにありませんでした）` : ''));

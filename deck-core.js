@@ -22,22 +22,54 @@
     { id: 'main', label: 'デッキ', same: 4 },
     { id: 'hyper', label: '超次元ゾーン', max: 8, same: 4 },
     { id: 'gr', label: '超GRゾーン', max: 12, exact: 12, same: 2 },
-    { id: 'start', label: '最初からバトルゾーン' }
+    { id: 'start', label: '最初からバトルゾーン', same: 1 } // 最終禁断 (ドルマゲドンX) and 零龍: apart from the 40
   ];
   function zoneOfTypes(types) {
     const t = (Array.isArray(types) ? types : [types]).map(v => String(v || '')).join(' ');
     if (!t.trim()) return null;
     if (/サイキック|ドラグハート|デュエルメイト/.test(t)) return 'hyper';
     if (/GRクリーチャー/.test(t)) return 'gr';
-    if (/禁断の鼓動|最終禁断|零龍/.test(t)) return 'start';
-    return 'main';
+    if (/最終禁断|零龍/.test(t)) return 'start';
+    return 'main'; // 禁断の鼓動 (ドキンダムX) too: it is one of the 40
   }
   // Decks saved before zones existed have no zone in their snapshots; the card list fills it in.
   let typeLookup = null;
   function setTypeLookup(fn) { typeLookup = fn; }
   function zoneOf(deck, key) {
-    const snap = (deck.cardSnapshots || {})[key];
-    return (snap && snap.zone) || (typeLookup && zoneOfTypes(typeLookup(key))) || 'main';
+    const snap = (deck.cardSnapshots || {})[key], known = typeLookup && zoneOfTypes(typeLookup(key));
+    if (known) return known;
+    // Snapshots once put 禁断の鼓動 apart from the 40; those cards are all called 「禁断 ～…～」.
+    if (snap && snap.zone === 'start' && /^禁断\s*[～〜~]/.test(String(snap.name))) return 'main';
+    return (snap && snap.zone) || 'main';
+  }
+  // Copies of a name that its own text allows, when that differs from the zone's limit: 「４枚より多くデッキに入れることができる」
+  // → any number, 「１枚だけ入れることができる」 → 1. A card that has to start in the battle zone with 封印 can only be one (rule 100.5).
+  function ownLimit(text) {
+    const t = (Array.isArray(text) ? text : [text]).join('\n');
+    if (/(このカード|《[^》]+》)は、?[2-4２-４]枚(より多く|以上)[^。\n]*入れることができる/.test(t)) return Infinity;
+    if (/このカードは[^。\n]*[1１]枚だけ入れることができる/.test(t) || /ゲーム開始時、封印を[^。\n]*付けてバトルゾーンに置く/.test(t)) return 1;
+    return null;
+  }
+  // name → own limit, from the card list (any printing of the name counts).
+  let limits = new Map();
+  function setLimits(cards) {
+    limits = new Map();
+    for (const card of cards || []) { const n = ownLimit(card.text); if (n !== null) limits.set(title(card), n); }
+  }
+  function nameLimit(name, zone) { return limits.get(name) ?? (ZONES.find(z => z.id === zone) || ZONES[0]).same; }
+  function nameCount(deck, name, zone) { return zoneCopies(deck, zone).filter(c => title(deck.cardSnapshots[c.cardKey]) === name).length; }
+  // Why `extra` more copies of the card may not go in, or ''. All printings of a name count together.
+  function addProblem(deck, card, extra = 1) {
+    const name = title(card), key = cardKey(card), zone = zoneOf({ cardSnapshots: { [key]: snapshot(card) } }, key);
+    const max = nameLimit(name, zone);
+    return nameCount(deck, name, zone) + extra > max ? `「${name}」は${max}枚までです。` : '';
+  }
+  // Cards in the main deck: 40, and 5 more for each 13番目の計画 in the 超次元ゾーン (always exactly that many).
+  function deckSize(deck) { return 40 + 5 * nameCount(deck, '13番目の計画', 'hyper'); }
+  // Why the deck may not be saved, or ''.
+  function saveProblem(deck) {
+    const s = status(deck);
+    return s.excess ? `デッキが${s.count}枚で、${s.max}枚を超えています。${s.excess}枚減らすと保存できます。` : '';
   }
   function zoneCopies(deck, zone) { return deck.cards.filter(c => zoneOf(deck, c.cardKey) === zone); }
   // Zones in use, with their counts. The main deck is always listed.
@@ -53,7 +85,7 @@
       if (!z.same) continue;
       const names = new Map();
       zoneCopies(deck, z.id).forEach(copy => { const name = title(deck.cardSnapshots[copy.cardKey]); names.set(name, (names.get(name) || 0) + 1); });
-      for (const [name, n] of names) if (n > z.same) out.push(`${z.id === 'main' ? '' : z.label + 'の'}「${name}」が${n}枚（${z.same}枚まで）`);
+      for (const [name, n] of names) { const max = nameLimit(name, z.id); if (n > max) out.push(`${z.id === 'main' ? '' : z.label + 'の'}「${name}」が${n}枚（${max}枚まで）`); }
     }
     return out;
   }
@@ -135,8 +167,8 @@
     deck.heroNotes = notes;
   }
   function status(deck) {
-    const n = zoneCopies(deck, 'main').length;
-    return { count: n, isForty: n === 40, excess: Math.max(0, n - 40), label: n === 40 ? '40枚' : n > 40 ? `${n - 40}枚超過・下書き` : `あと${40 - n}枚・下書き` };
+    const n = zoneCopies(deck, 'main').length, max = deckSize(deck);
+    return { count: n, max, isFull: n === max, excess: Math.max(0, n - max), label: n === max ? `${max}枚` : n > max ? `${n - max}枚超過・保存できません` : `あと${max - n}枚・下書き` };
   }
   function cover(deck) { return deck.cardSnapshots[deck.coverCardKey] || deck.cardSnapshots[deck.cards[0]?.cardKey] || null; }
   function validate(deck) {
@@ -237,5 +269,5 @@
     return parts.join('、');
   }
 
-  return { STORAGE_KEY, id, cardKey, title, cost, snapshot, create, clone, count, add, remove, setQuantity, orderedCopies, heroes, isHero, toggleHero, ZONES, zoneOfTypes, setTypeLookup, zoneOf, zoneCopies, zones, ruleIssues, CONCEPT_MAX, NOTE_MAX, concept, setConcept, heroNote, setHeroNote, status, cover, validate, read, write, merge, changes, describeChange };
+  return { STORAGE_KEY, id, cardKey, title, cost, snapshot, create, clone, count, add, remove, setQuantity, orderedCopies, heroes, isHero, toggleHero, ZONES, zoneOfTypes, setTypeLookup, zoneOf, zoneCopies, zones, setLimits, addProblem, deckSize, saveProblem, ruleIssues, CONCEPT_MAX, NOTE_MAX, concept, setConcept, heroNote, setHeroNote, status, cover, validate, read, write, merge, changes, describeChange };
 });

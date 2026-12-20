@@ -26,7 +26,7 @@ function setup(store=storage()){
  const win=new Element();win.TCGDeckCore=C;let allow=true;win.confirm=()=>allow;
  const counters={collection:0,favorite:0,market:0};const sandbox={window:win,document:doc,localStorage:store,console,setTimeout:fn=>{fn();return 1;},clearTimeout(){},renderCollectionCards:()=>counters.collection++,renderFavoriteCards:()=>counters.favorite++,renderMarketRankings:()=>counters.market++};
  const context=vm.createContext(sandbox);vm.runInContext(require('./fixtures/search-baseline.json').helpers,context);
- const raw=[{id:1,name:'カードA(DM01 1/10)',cost:['2'],power:['1000'],civilizations:[['火']],text:['スピードアタッカー']},{id:2,name:'カードB(DM01 2/10)',cost:['0'],power:['500'],civilizations:[['水']],text:['ブロッカー']}];
+ const raw=[{id:1,name:'カードA(DM01 1/10)',cost:['2'],power:['1000'],civilizations:[['火']],text:['スピードアタッカー']},{id:2,name:'カードB(DM01 2/10)',cost:['0'],power:['500'],civilizations:[['水']],text:['ブロッカー\nこのカードは、４枚より多くデッキに入れることができる。']}];
  context.allCards=raw.map(c=>({...c,_faces:context.buildCardFaces(c),_civList:c.civilizations[0],_isMulti:false,_isMono:true}));
  const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');vm.runInContext(app.slice(app.indexOf('function matchesCardSearchFilters('),app.indexOf('function renderSearchResults(')),context);
  vm.runInContext(app.slice(app.indexOf('function switchView('),app.indexOf('// --- ここまで ---',app.indexOf('function switchView('))),context);
@@ -48,10 +48,12 @@ test('new deck -> 4 actual copies -> quantity/cover -> save -> list -> reload ->
  assert.equal(ui.get('deck-copies').children.length,4);assert.equal(ui.get('deck-count').textContent,'4/40枚');
  result.children[0].click();assert.equal(ui.get('deck-card-dialog').open,true);ui.get('deck-set-cover').click();
  ui.get('deck-quantity').value='41';ui.get('deck-quantity').dispatch('change');assert.equal(ui.get('deck-count').textContent,'41/40枚');assert.match(ui.get('deck-state').textContent,/超過/);
+ ui.get('deck-header-save').click();assert.equal(C.read(ui.store).length,0);assert.match(ui.get('deck-feedback').textContent,/1枚減らす/);
+ ui.get('deck-quantity').value='40';ui.get('deck-quantity').dispatch('change');
  ui.get('deck-dialog-close').click();ui.get('deck-name').value='保存テスト';ui.get('deck-name').dispatch('input');ui.get('deck-header-save').click();
- const [d]=C.read(ui.store);assert.equal(d.name,'保存テスト');assert.equal(d.cards.length,41);assert.equal(d.coverCardKey,'id:2');
+ const [d]=C.read(ui.store);assert.equal(d.name,'保存テスト');assert.equal(d.cards.length,40);assert.equal(d.coverCardKey,'id:2');
  ui.get('deck-back').click();assert.equal(ui.get('deck-list-grid').children.length,1);
- const reloaded=setup(ui.store);reloaded.nav('deck');reloaded.get('deck-list-grid').children[0].children[0].click();assert.equal(reloaded.get('deck-copies').children.length,41);
+ const reloaded=setup(ui.store);reloaded.nav('deck');reloaded.get('deck-list-grid').children[0].children[0].click();assert.equal(reloaded.get('deck-copies').children.length,40);
  // 「⋯」 menu: the last item is 削除
  const del=()=>{const item=reloaded.get('deck-list-grid').children[0];item.children[1].children[1].click();const menu=item.children[item.children.length-1];assert.equal(menu.className,'deck-menu');menu.children[menu.children.length-1].click();};
  reloaded.get('deck-back').click();reloaded.setConfirm(false);del();assert.equal(C.read(ui.store).length,1);
