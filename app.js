@@ -2827,17 +2827,18 @@ document.addEventListener("DOMContentLoaded", () => {
         e.dataTransfer.setData('source/area', 'drawer');
       });
 
+      // タップでカード詳細を開く（枚数は詳細の「コレクション ‹ ›」か、長押し＋上下スワイプで変える）
       cardEl.addEventListener('click', (e) => {
         e.stopPropagation();
-        const cardName = card.name;
-        userCollection[cardName] = (userCollection[cardName] || 0) + 1;
-
-
-        console.log("ドロワーからクリックでカードを追加:", cardName, " / 現在の数:", userCollection[cardName]);
-        if (typeof saveCollection === 'function') saveCollection();
-        if (document.body.classList.contains('collection-mode')) {
-          if (typeof renderCollectionCards === 'function') renderCollectionCards();
-        }
+        const day = getFreshPriceDay(card.name);
+        const low = day ? getLowestPrice(priceData[card.name][day]) : null;
+        openCardModal({
+          image: imageUrl,
+          name: card.name || 'カード名',
+          code: displayCode,
+          price: low !== null && low !== undefined ? `¥${Number(low).toLocaleString()}` : '¥—',
+          cardData: card
+        });
       });
 
       updateCountBadge(cardEl, Number(userCollection[card.name]) || 0);

@@ -146,7 +146,8 @@
       if (shareNote) meta.push(el('p', 'deck-list-share', shareNote));
       const menu = button('⋯', 'deck-menu-btn', e => { e.stopPropagation(); openDeckMenu(deck, article, name); }, deck.name + 'のメニュー');
       menu.setAttribute('aria-haspopup', 'menu');
-      article.append(open, menu, name, ...meta);
+      const titleRow = el('div', 'deck-list-title-row'); titleRow.append(name, menu);
+      article.append(open, titleRow, ...meta);
       grid.append(article);
     }
   }
@@ -161,6 +162,7 @@
       b.setAttribute('role', 'menuitem'); b.append(el('span', '', label)); if (sub) b.append(el('small', '', sub)); menu.append(b);
     };
     item('デッキ名を変更', () => { nameInput.focus(); nameInput.select(); });
+    item('コンセプト・採用理由', () => openNotesDialog(deck));
     for (const extra of window.TCGDeckShare?.menuItems?.(deck) || []) item(extra.label, extra.onClick, '', extra.sub);
     item('削除', () => deleteDeck(deck), 'is-danger');
     article.append(menu);
@@ -177,6 +179,47 @@
       C.write(localStorage, current); window.TCGSync?.schedule(); decks = current; renderList(); feedback('デッキを削除しました。');
       emit('tcg:deck-deleted', { id: deck.id });
     } catch (e) { feedback('削除できませんでした。' + e.message, true); }
+  }
+  // コンセプトと主役カードの採用理由を、デッキを開かずに一覧のメニューから書き直す。
+  // 保存の仕方はデッキ名の変更と同じ（updatedAt は変えないので一覧で並びが動かない）。
+  function openNotesDialog(deck) {
+    let d = $('deck-notes-dialog');
+    if (!d) { d = el('dialog', 'share-dialog deck-notes-dialog'); d.id = 'deck-notes-dialog'; document.body.append(d); d.addEventListener('click', e => { if (e.target === d) d.close(); }); }
+    const head = el('div', 'share-dialog-head');
+    head.append(el('h3', '', 'コンセプト・採用理由'), button('×', 'share-dialog-close', () => d.close(), '閉じる'));
+    const body = el('div', 'share-dialog-body deck-notes-dialog-body');
+    body.append(el('p', 'deck-notes-dialog-deck', deck.name));
+    const concept = el('textarea', 'deck-notes-dialog-concept'); concept.rows = 4; concept.maxLength = C.CONCEPT_MAX;
+    concept.placeholder = 'デッキのコンセプト（どう動いて、どう勝つか など）'; concept.setAttribute('aria-label', 'デッキのコンセプト'); concept.value = C.concept(deck);
+    body.append(concept);
+    const notes = [];
+    const keys = C.heroes(deck);
+    if (!keys.length) body.append(el('p', 'deck-notes-empty', 'デッキを開いて、カード詳細の☆で主役にすると、そのカードの採用理由を書けます。'));
+    for (const key of keys) {
+      const card = deck.cardSnapshots[key] || {}, row = el('div', 'deck-hero-note');
+      const pic = image(card); pic.alt = ''; const holder = el('div', 'deck-hero-note-card'); holder.append(pic);
+      const text = el('textarea', 'deck-hero-note-text'); text.rows = 2; text.maxLength = C.NOTE_MAX;
+      text.placeholder = `${C.title(card)}の採用理由`; text.setAttribute('aria-label', `${C.title(card)}の採用理由`); text.value = C.heroNote(deck, key);
+      notes.push([key, text]); row.append(holder, text); body.append(row);
+    }
+    const msg = el('p', 'share-msg'); msg.setAttribute('role', 'status');
+    const save = button('保存', 'share-primary deck-notes-dialog-save', () => {
+      try {
+        if (storageError) throw new Error(storageError);
+        const current = C.read(localStorage), target = current.find(x => x.id === deck.id);
+        if (!target) throw new Error('デッキが見つかりません。一覧を開き直してください。');
+        C.setConcept(target, concept.value);
+        for (const [key, text] of notes) C.setHeroNote(target, key, text.value);
+        C.write(localStorage, current); window.TCGSync?.schedule();
+        decks = current; d.close(); renderList(); feedback('コンセプト・採用理由を保存しました。');
+        emit('tcg:deck-saved', { deck: C.clone(target), fromList: true });
+      } catch (e) { msg.textContent = '保存できませんでした。' + e.message; }
+    });
+    save.disabled = Boolean(storageError);
+    body.append(msg, save);
+    d.replaceChildren(head, body);
+    if (!d.open) d.showModal?.();
+    concept.focus();
   }
   // Renaming from the list keeps updatedAt so the card does not jump while the user is still looking at it.
   function renameDeck(deck, input) {
@@ -269,7 +312,8 @@
         const badge = el('span', 'deck-hero-badge', '★'); badge.title = '主役'; open.append(badge);
       }
       if (unowned.has(copy.id)) { tile.classList.add('is-unowned'); open.append(el('span', 'deck-unowned-badge', '未所持')); open.setAttribute('aria-label', C.title(card) + '（未所持）の詳細を表示'); }
-      makeDraggable(open, { kind: 'deck', copyId: copy.id, deckId: draft.id });
+      // 指では長押し＋上下スワイプで増減（下の setupDeckSwipe）。マウスのドラッグは今まで通り。
+      makeDraggable(open, { kind: 'deck', copyId: copy.id, deckId: draft.id }, { touch: false });
       tile.append(open);
       grid.append(tile);
     }
@@ -355,7 +399,7 @@
     $('deck-copies').classList.remove('is-drag-over');
     $('deck-catalog').classList.remove('is-remove-over');
   }
-  function makeDraggable(node, data) {
+  function makeDraggable(node, data, options = {}) {
     node.draggable = true;
     node.addEventListener('dragstart', e => {
       activeDrag = { ...data, deckId: draft.id };
@@ -364,7 +408,53 @@
       e.dataTransfer.effectAllowed = data.kind === 'deck' ? 'move' : 'copy';
     });
     node.addEventListener('dragend', clearDrag);
-    touchDraggable(node, data);
+    if (options.touch !== false) touchDraggable(node, data);
+  }
+  // デッキのカード（スマホ）：長押しするとカードの上下に ▲＋1 / ▼−1 が出る。上で1枚増やし、下で1枚減らす（0で外れる）。
+  // すぐに指を動かした時は普通のスクロール。カードを探す側は今まで通り長押しで引っぱってデッキに入れる。
+  function setupDeckSwipe(grid) {
+    const HOLD_MS = 220, MOVE_TOLERANCE = 8, TRIGGER = 44;
+    let g = null, suppressClick = false;
+    const reset = () => {
+      if (!g) return;
+      clearTimeout(g.timer);
+      g.el.classList.remove('is-swipe-held', 'is-swipe-up', 'is-swipe-down'); g.el.style.transform = '';
+      g.el.querySelector('.swipe-hint')?.remove();
+      g = null;
+    };
+    grid.addEventListener('touchstart', e => {
+      const tile = e.target.closest('.deck-copy');
+      if (!tile || e.touches.length !== 1 || !draft) { reset(); return; }
+      const t = e.touches[0];
+      g = { el: tile, key: tile.dataset.cardKey, x: t.clientX, y: t.clientY, held: false, dy: 0 };
+      g.timer = setTimeout(() => {
+        if (!g) return;
+        g.held = true; tile.classList.add('is-swipe-held');
+        const n = C.count(draft, g.key), hint = el('div', 'swipe-hint'); hint.setAttribute('aria-hidden', 'true');
+        hint.append(el('span', 'swipe-up', '▲ ＋1'), el('span', 'swipe-down', n <= 1 ? '▼ 外す' : '▼ −1'));
+        tile.append(hint); navigator.vibrate?.(15);
+      }, HOLD_MS);
+    }, { passive: true });
+    grid.addEventListener('touchmove', e => {
+      if (!g) return;
+      const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+      if (!g.held) { if (Math.abs(dx) > MOVE_TOLERANCE || Math.abs(dy) > MOVE_TOLERANCE) reset(); return; }
+      e.preventDefault(); g.dy = dy;
+      const lim = TRIGGER + 16;
+      g.el.style.transform = `translateY(${Math.max(-lim, Math.min(dy, lim))}px)`;
+      g.el.classList.toggle('is-swipe-up', dy <= -TRIGGER); g.el.classList.toggle('is-swipe-down', dy >= TRIGGER);
+    }, { passive: false });
+    grid.addEventListener('touchend', () => {
+      if (!g) return;
+      const { held, dy, key } = g; reset();
+      if (!held) return;
+      suppressClick = true; setTimeout(() => { suppressClick = false; }, 400);
+      if (Math.abs(dy) >= TRIGGER) stepCard(key, dy < 0 ? 1 : -1);
+    });
+    grid.addEventListener('touchcancel', reset);
+    // a hold-and-swipe must not also open the card detail
+    grid.addEventListener('click', e => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; } }, true);
+    grid.addEventListener('contextmenu', e => { if (e.target.closest('.deck-copy') && 'ontouchstart' in window) e.preventDefault(); });
   }
   // Phones do not drag with HTML5 drag-and-drop, so a long press (about 0.35s) starts a finger drag.
   // Moving the finger before that scrolls the page as usual.
@@ -771,6 +861,7 @@
       if (draft && unownedMode && !touchDrag && !$('deck-editor-view').hidden) renderEditor();
     }));
     const grid = $('deck-copies'), catalogPane = $('deck-catalog');
+    setupDeckSwipe(grid);
     grid.addEventListener('dragover', e => {
       if (activeDrag?.kind === 'catalog') { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; grid.classList.add('is-drag-over'); }
     });

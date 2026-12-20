@@ -53,7 +53,7 @@ test('new deck -> 4 actual copies -> quantity/cover -> save -> list -> reload ->
  ui.get('deck-back').click();assert.equal(ui.get('deck-list-grid').children.length,1);
  const reloaded=setup(ui.store);reloaded.nav('deck');reloaded.get('deck-list-grid').children[0].children[0].click();assert.equal(reloaded.get('deck-copies').children.length,41);
  // 「⋯」 menu: the last item is 削除
- const del=()=>{const item=reloaded.get('deck-list-grid').children[0];item.children[1].click();const menu=item.children[item.children.length-1];assert.equal(menu.className,'deck-menu');menu.children[menu.children.length-1].click();};
+ const del=()=>{const item=reloaded.get('deck-list-grid').children[0];item.children[1].children[1].click();const menu=item.children[item.children.length-1];assert.equal(menu.className,'deck-menu');menu.children[menu.children.length-1].click();};
  reloaded.get('deck-back').click();reloaded.setConfirm(false);del();assert.equal(C.read(ui.store).length,1);
  reloaded.setConfirm(true);del();assert.equal(C.read(ui.store).length,0);
  assert.equal(ui.store.getItem('tcg_collection'),'{"preserve":4}');assert.equal(ui.store.getItem('tcg_favorite'),'{"wanted":2}');
