@@ -25,16 +25,31 @@
       const set = fold(clean(code.slice(0, space))), num = fold(clean(code.slice(space + 1)));
       if (!set || !/\d/.test(num) || !num.includes('/') || num.startsWith('/') || num.endsWith('/')) continue;
       if (!byNum.has(num)) byNum.set(num, []);
-      byNum.get(num).push({ set, num, card });
+      const h = { set, num, card };
+      const m = String(card.detail_url || '').match(/[?&]id=[a-z0-9]+-([a-z])\d/i);
+      if (m) h.letter = fold(m[1].toUpperCase());
+      byNum.get(num).push(h);
+    }
+    // Some products hold several decks that reuse the same numbers (DM26SD1 2F/11 is in decks O, Y and G).
+    // The card prints the deck letter after the set ("26SD1K"); the official data has it only in the
+    // card's address (…?id=dm26sd1-k002F). Where a set and number are shared, that letter is used too.
+    for (const hits of byNum.values()) {
+      const bySet = new Map();
+      for (const h of hits) { if (!bySet.has(h.set)) bySet.set(h.set, []); bySet.get(h.set).push(h); }
+      for (const same of bySet.values()) {
+        if (same.length < 2) continue;
+        for (const h of same) if (h.letter) h.sub = h.letter;
+      }
     }
     return byNum;
   }
   // Newer cards print the set without "DM" and with the rarity in between ("26RP2 U 35/77" for
   // DM26RP2 35/77), so the set may be the short form and up to 3 rarity characters may sit between
   // it and the number. Returns the matched length (0 = no match); an exact neighbour counts a bit more.
-  function setBefore(before, set) {
+  function setBefore(before, set, sub) {
     const forms = [set];
     const short = set.replace(/^[D0]M/, ''); // the set is already folded, so DM may read 0M
+    if (sub) forms.push(set + sub, short + sub); // the deck letter, when it was read, wins over the bare set
     // Short forms of 4 characters need a letter (26RP); all-digit ones (23BD5 folds to 23805) need 5.
     if (short !== set && /\d/.test(short) && (short.length >= 5 || (short.length >= 4 && /[A-Z]/.test(short)))) forms.push(short);
     let best = 0;
@@ -49,9 +64,20 @@
     }
     return best;
   }
+  // Lines that hold a number ("…/…"). Reading word by word can put the set on the line above
+  // ("26SD1" then "2F/10"), so each such line is also tried with the line before it in front.
+  function codeLines(text) {
+    const all = String(text || '').split(/\n+/).map(l => fold(clean(l))).filter(Boolean), out = [];
+    all.forEach((l, i) => {
+      if (!l.includes('/')) return;
+      out.push(l);
+      if (i > 0 && !all[i - 1].includes('/') && all[i - 1].length <= 16) out.push(all[i - 1] + l);
+    });
+    return out;
+  }
   // Returns { cards: [...] } — one card when the reading is certain, several when it is ambiguous, none otherwise.
   function match(index, text) {
-    const lines = String(text || '').split(/\n+/).map(l => fold(clean(l))).filter(l => l.includes('/'));
+    const lines = codeLines(text);
     const found = new Map();
     for (const line of lines) {
       for (let i = line.indexOf('/'); i >= 0; i = line.indexOf('/', i + 1)) {
@@ -61,7 +87,7 @@
             if (!hits) continue;
             const before = line.slice(0, i - a);
             for (const h of hits) {
-              const len = setBefore(before, h.set);
+              const len = setBefore(before, h.set, h.sub);
               if (len && (!found.has(h.card.name) || found.get(h.card.name).len < len + num.length)) found.set(h.card.name, { card: h.card, len: len + num.length });
             }
           }
@@ -73,7 +99,111 @@
     const best = Math.max(...[...found.values()].map(f => f.len));
     return { cards: [...found.values()].filter(f => f.len === best).map(f => f.card) };
   }
-  const core = { buildIndex, match, codeOf, fold, clean };
+  // ---------- best guesses from a partial reading ----------
+  // When no card matches exactly, cards are scored from what was read: the number (exact, or one
+  // character off) and how much of the set code appears before it. The camera screen adds the scores
+  // of the last frames and offers the best ones to tap; nothing is added without a tap.
+  function lcsub(a, b) { // length of the longest common substring
+    let best = 0; const prev = new Array(b.length + 1).fill(0);
+    for (let i = 1; i <= a.length; i++) {
+      let diag = 0;
+      for (let j = 1; j <= b.length; j++) { const tmp = prev[j]; prev[j] = a[i - 1] === b[j - 1] ? diag + 1 : 0; if (prev[j] > best) best = prev[j]; diag = tmp; }
+    }
+    return best;
+  }
+  function oneOff(a, b) { // edit distance is exactly 1
+    if (a === b || Math.abs(a.length - b.length) > 1) return false;
+    let i = 0, j = 0, diff = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++diff > 1) return false;
+      if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+    }
+    return diff + (a.length - i) + (b.length - j) === 1;
+  }
+  const keyCache = new WeakMap();
+  function keysOf(index) { let k = keyCache.get(index); if (!k) { k = [...index.keys()]; keyCache.set(index, k); } return k; }
+  function guess(index, text, limit = 5) {
+    const scores = new Map(), keys = keysOf(index);
+    const lines = codeLines(text);
+    for (const line of lines) {
+      for (let i = line.indexOf('/'); i >= 0; i = line.indexOf('/', i + 1)) {
+        const seen = new Set();
+        for (let a = 1; a <= 4 && i - a >= 0; a++) {
+          for (let b = 1; b <= 4 && i + b < line.length; b++) {
+            const num = line.slice(i - a, i + b + 1), before = line.slice(Math.max(0, i - a - 12), i - a);
+            const nums = index.has(num) ? [[num, 2]] : [];
+            if (num.length >= 4) for (const k of keys) if (oneOff(num, k)) nums.push([k, 1]);
+            for (const [k, w] of nums) {
+              for (const h of index.get(k)) {
+                const id = h.card.name + '|' + num; if (seen.has(id)) continue; seen.add(id);
+                const short = h.set.replace(/^[D0]M/, '');
+                let set = 0;
+                for (const f of [h.set, short]) { const l = lcsub(before, f); if (l >= 3) set = Math.max(set, l / f.length); }
+                // the deck letter printed after the set ("26SD1K") points at one deck even when the number is misread
+                const deck = h.letter && short.length >= 4 && before.includes(short + h.letter) ? 1.5 : 0;
+                const score = w + set * 2 + deck;
+                if (!set || score < 2) continue; // a number alone is too common to guess from
+                const prev = scores.get(h.card.name);
+                if (!prev || prev.score < score) scores.set(h.card.name, { card: h.card, score });
+              }
+            }
+          }
+        }
+      }
+    }
+    return [...scores.values()].sort((x, y) => y.score - x.score).slice(0, limit);
+  }
+
+  // ---------- advice when nothing is read ----------
+  // m: measurements of the last frames (see measure() below):
+  //   mean 0-255 brightness, glare = share of blown-out pixels, sharp = edge strength,
+  //   charH = median letter height / frame height (0 when no letters), edge = letters cut by the frame edge,
+  //   numberOnly = "57/60" was read but not the set code before it.
+  // Returns { key, text } for the most useful thing to change, in order of what blocks reading most.
+  const ADVICE = {
+    dark: '暗すぎます。明るい場所で読み取るか、照明の下にカードを置いてください。',
+    glare: '光が反射しています。カードを少し傾けて、型番に光が当たらないようにしてください。',
+    none: '型番が見つかりません。カード右下の番号（例：26RP2 U 35/77）を枠の中に入れてください。',
+    small: '文字が小さすぎます。もう少し近づけるか、右上のズームを上げてください。',
+    big: '近すぎます。もう少し離して、型番全体を枠に入れてください。',
+    cut: '型番が枠からはみ出しています。カードを少し動かして、番号全体を枠に入れてください。',
+    blur: 'ピントが合っていません。もう少し離して、カードと手を止めてください。',
+    setPart: '番号は読めています。左側の型番（例：26RP2）まで枠に入れてください。',
+    tilt: '読み取れません。カードを枠と平行にして、まっすぐ映してください。'
+  };
+  // Thresholds were set from test photos (tests/scanner-core.test.cjs has the measured values).
+  const SHARP_MIN = 40, FLAT_STD = 14;
+  function advise(m) {
+    if (!m) return null;
+    const pick = key => ({ key, text: ADVICE[key] });
+    if (m.mean < 55) return pick('dark');
+    if (m.glare > 0.12) return pick('glare');
+    if (m.charH > 0.33) return pick('big');
+    if (m.edge) return pick('cut');
+    if (m.numberOnly) return pick('setPart');
+    if (!m.charH) {
+      if (m.std < FLAT_STD) return pick('none');
+      if (m.inkH > 0 && m.inkH < 0.3) return pick('small'); // sharp letters, but only in a thin band
+      if (m.sharp < SHARP_MIN) return pick('blur');
+      return pick('none');
+    }
+    if (m.charH < 0.12) return pick('small');
+    if (m.sharp < SHARP_MIN) return pick('blur');
+    return pick('tilt');
+  }
+  // Whether the number part ("57/60") of some card was read even though no card matched.
+  function numberSeen(index, text) {
+    for (const line of String(text || '').split(/\n+/).map(l => fold(clean(l)))) {
+      for (let i = line.indexOf('/'); i >= 0; i = line.indexOf('/', i + 1)) {
+        for (let a = 1; a <= 4 && i - a >= 0; a++) for (let b = 1; b <= 4 && i + b < line.length; b++) {
+          if (index.has(line.slice(i - a, i + b + 1))) return true;
+        }
+      }
+    }
+    return false;
+  }
+  const core = { buildIndex, match, codeOf, fold, clean, advise, numberSeen, guess, ADVICE };
   root.TCGScanCore = core;
   if (typeof module !== 'undefined' && module.exports) { module.exports = core; return; }
   if (typeof document === 'undefined') return;
@@ -123,13 +253,17 @@
     const frame = el('div', 'scan-frame'); frame.id = 'scan-frame';
     const help = el('p', 'scan-help', 'カード右下の番号（例：26RP2 U 35/77）を枠に入れてください。ピントが合う距離で大丈夫です。読めたら自動でコレクションに1枚追加します。枚数は上の − ／ ＋ で変えられます。');
     const status = el('p', 'scan-status'); status.id = 'scan-status';
+    // What the reader sees, and what to change when it cannot read (shown after a few failed frames).
+    const tip = el('p', 'scan-tip'); tip.id = 'scan-tip'; tip.hidden = true;
+    const seen = el('p', 'scan-seen'); seen.id = 'scan-seen'; seen.hidden = true;
     const result = el('div', 'scan-result'); result.id = 'scan-result';
     const log = el('div', 'scan-log'); log.id = 'scan-log';
     // The card just read is shown at the top, under the title bar, where it is not hidden by the hand
     // holding the phone; the count added on this screen can be changed there with − / ＋.
     const head = el('div', 'scan-head'); head.append(status, result);
     const bottom = el('div', 'scan-bottom'); bottom.append(log);
-    box.append(video, frame, top, head, help, bottom);
+    const guide = el('div', 'scan-guide'); guide.append(help, tip, seen);
+    box.append(video, frame, top, head, guide, bottom);
     document.body.append(box);
     return box;
   }
@@ -139,7 +273,7 @@
     const box = overlay();
     box.hidden = false; document.body.classList.add('scan-open');
     history = []; drawLog(); $('scan-result').replaceChildren();
-    recent = []; lastAdded = { name: '', at: 0, cleared: true };
+    recent = []; guessed.clear(); lastAdded = { name: '', at: 0, cleared: true }; misses = 0; samples = []; showTip(null); showSeen('');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setStatus('この端末・ブラウザではカメラを使えません。', true); return; }
     if (!ensureIndex()) { setStatus('カードデータを読み込み中です。少し待ってから開き直してください。', true); return; }
     setStatus('カメラを起動しています…');
@@ -186,10 +320,12 @@
   }
 
   // Crops the part of the video under the on-screen frame, enlarged and in gray, for the text reader.
-  // Frames alternate between two ways of reading, since small text comes out better one way or the other.
-  const PASSES = [{ width: 1000, psm: '6' }, { width: 1800, psm: '11' }];
+  // Frames take turns between ways of reading, since small text comes out better one way or another.
+  // Half of them leave out the left fifth of the frame, where the civilization mark sits next to the
+  // code on newer cards and turns the line into noise (a real photo of 26SD1K SR 2F/10 is read only so).
+  const PASSES = [{ width: 1000, psm: '6', left: 0 }, { width: 1000, psm: '6', left: 0.2 }, { width: 1800, psm: '11', left: 0 }, { width: 1000, psm: '11', left: 0.2 }];
   let pass = 0;
-  function grab(target) {
+  function grab(target, left = 0) {
     const video = $('scan-video'), frame = $('scan-frame');
     const vw = video.videoWidth, vh = video.videoHeight;
     if (!vw || !vh) return null;
@@ -198,23 +334,60 @@
     const ox = (vr.width - vw * scale) / 2, oy = (vr.height - vh * scale) / 2;
     const sx = (fr.left - vr.left - ox) / scale, sy = (fr.top - vr.top - oy) / scale;
     const sw = fr.width / scale, sh = fr.height / scale;
-    const zoom = Math.min(4, Math.max(1, target / sw));
+    const cx = sx + sw * left, cw = sw * (1 - left);
+    const zoom = Math.min(4, Math.max(1, target / cw));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(sw * zoom); canvas.height = Math.round(sh * zoom);
+    canvas.width = Math.round(cw * zoom); canvas.height = Math.round(sh * zoom);
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.filter = 'grayscale(1) contrast(1.6)';
-    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(video, cx, sy, cw, sh, 0, 0, canvas.width, canvas.height);
+    canvas._left = left;
+    // an unfiltered small copy for measuring light and focus
+    const raw = document.createElement('canvas'); raw.width = 240; raw.height = Math.max(1, Math.round(240 * sh / sw));
+    raw.getContext('2d', { willReadFrequently: true }).drawImage(video, sx, sy, sw, sh, 0, 0, raw.width, raw.height);
+    canvas._raw = raw;
     return canvas;
   }
+  // Brightness, blown-out share, contrast, focus (strong edges: 95th percentile of |Laplacian|) and the
+  // height of the area that has strong edges (letters), all from a small gray copy.
+  function measureImage(raw) {
+    const w = raw.width, h = raw.height, px = raw.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+    const g = new Float32Array(w * h); let sum = 0, sq = 0, blown = 0;
+    for (let i = 0; i < w * h; i++) { const v = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]; g[i] = v; sum += v; sq += v * v; if (v > 248) blown++; }
+    const mean = sum / (w * h), std = Math.sqrt(Math.max(0, sq / (w * h) - mean * mean));
+    const laps = [], rows = new Float32Array(h);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; const v = Math.abs(4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w]); laps.push(v); if (v > 60) rows[y]++; }
+    laps.sort((a, b) => a - b);
+    const sharp = laps.length ? laps[Math.floor(laps.length * 0.95)] : 0;
+    // rows with strong edges, ignoring the top and bottom 5% of them
+    const total = rows.reduce((a, v) => a + v, 0); let acc = 0, y0 = 0, y1 = 0;
+    for (let y = 0; y < h; y++) { acc += rows[y]; if (acc <= total * 0.05) y0 = y; if (acc <= total * 0.95) y1 = y; }
+    return { mean, glare: blown / (w * h), std, sharp, inkH: total ? (y1 - y0) / h : 0 };
+  }
+  // Letter size and whether letters touch the frame edge, from the reader's word boxes.
+  function measureWords(data, cw, ch, cutLeft) {
+    const words = [];
+    for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) for (const wd of l.words || []) {
+      const t = String(wd.text || '').replace(/[^A-Za-z0-9/]/g, '');
+      if (t.length >= 2 && wd.confidence > 30) words.push(wd.bbox);
+    }
+    if (!words.length) return { charH: 0, edge: false };
+    const hs = words.map(b => b.y1 - b.y0).sort((a, b) => a - b);
+    const mx = 0.05 * cw, my = 0.03 * ch;
+    const edge = words.some(b => (!cutLeft && b.x0 <= mx) || b.x1 >= cw - mx || b.y0 <= my || b.y1 >= ch - my);
+    return { charH: hs[Math.floor(hs.length / 2)] / ch, edge };
+  }
   async function loop() {
-    while (running) {
+    while (running && !window.TCGScanner._stopLoop) {
       const started = Date.now();
       try {
         const p = PASSES[pass++ % PASSES.length];
-        const canvas = grab(p.width);
+        const canvas = grab(p.width, p.left);
         if (canvas) {
           await worker.setParameters({ tessedit_pageseg_mode: p.psm });
-          const { data } = await worker.recognize(canvas); handle(data.text);
+          const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
+          const read = handle(data.text);
+          learn(read, data, canvas);
         }
       } catch (e) { /* skip this frame */ }
       const wait = Math.max(120, 450 - (Date.now() - started));
@@ -229,11 +402,76 @@
     const name = cards.length === 1 ? cards[0].name : '';
     recent.push(name); if (recent.length > 3) recent.shift();
     if (lastAdded.name && !lastAdded.cleared && recent.length === 3 && recent.every(n => n !== lastAdded.name)) lastAdded.cleared = true;
-    if (cards.length > 1) { showChoices(cards); return; }
-    if (!name || recent.filter(n => n === name).length < 2) return;
-    if (name === lastAdded.name && (!lastAdded.cleared || Date.now() - lastAdded.at < 1500)) return;
+    if (cards.length) guessed.clear();
+    if (cards.length > 1) { showChoices(withGuesses(cards, text)); return true; }
+    if (!name) { collectGuesses(text); return false; }
+    if (recent.filter(n => n === name).length < 2) return true;
+    if (name === lastAdded.name && (!lastAdded.cleared || Date.now() - lastAdded.at < 1500)) return true;
     add(cards[0], 1);
     lastAdded = { name, at: Date.now(), cleared: false };
+    return true;
+  }
+  // Several cards share the number: list them, but put first any card the rest of the reading points
+  // at more strongly (the deck letter "26SD1K" with "2F/10" misread as "2F/11").
+  function withGuesses(cards, text) {
+    const g = guess(ensureIndex(), text, 6), names = new Set(cards.map(c => c.name));
+    const floor = Math.max(0, ...g.filter(x => names.has(x.card.name)).map(x => x.score));
+    const out = g.filter(x => x.score >= floor && x.score > 0).map(x => x.card);
+    for (const c of cards) if (!out.some(o => o.name === c.name)) out.push(c);
+    return out;
+  }
+  // Nothing certain was read: add up the likely cards over the last frames (older frames count less)
+  // and offer the best ones to tap. A guess is never added on its own.
+  const GUESS_MIN = 3, GUESS_DECAY = 0.6;
+  const guessed = new Map();
+  function collectGuesses(text) {
+    for (const [k, v] of guessed) { v.score *= GUESS_DECAY; if (v.score < 0.5) guessed.delete(k); }
+    for (const { card, score } of guess(ensureIndex(), text, 5)) {
+      const v = guessed.get(card.name);
+      if (v) v.score += score; else guessed.set(card.name, { card, score });
+    }
+    const top = [...guessed.values()].sort((a, b) => b.score - a.score);
+    if (!top.length || top[0].score < GUESS_MIN) return;
+    // keep showing the card just added while it is still in front of the camera
+    if (top[0].card.name === lastAdded.name && !lastAdded.cleared) return;
+    showGuesses(top.filter(x => x.score >= top[0].score * 0.7).slice(0, 3).map(x => x.card));
+  }
+  // After several frames in a row without a card, say what to change. Measurements of the last
+  // frames are averaged so one bad frame does not flip the advice.
+  const MISSES_BEFORE_TIP = 4;
+  let misses = 0, samples = [];
+  function learn(read, data, canvas) {
+    showSeen(data.text);
+    if (read) { misses = 0; samples = []; showTip(null); return; }
+    const img = canvas._raw ? measureImage(canvas._raw) : { mean: 128, glare: 0, sharp: 99, std: 50, inkH: 0.5 };
+    const words = measureWords(data, canvas.width, canvas.height, canvas._left > 0);
+    // "23BD5 57/" : the number runs off the right side of the frame
+    const cutOff = String(data.text || '').split(/\n+/).some(l => /\d\/\d?$/.test(fold(clean(l))));
+    samples.push({ ...img, ...words, edge: words.edge || cutOff, numberOnly: numberSeen(ensureIndex(), data.text) });
+    if (samples.length > 4) samples.shift();
+    if (++misses < MISSES_BEFORE_TIP) return;
+    const avg = k => samples.reduce((a, x) => a + x[k], 0) / samples.length;
+    const withLetters = samples.filter(x => x.charH);
+    showTip(advise({
+      mean: avg('mean'), glare: avg('glare'), sharp: avg('sharp'), std: avg('std'), inkH: avg('inkH'),
+      charH: withLetters.length * 2 >= samples.length ? withLetters.reduce((a, x) => a + x.charH, 0) / withLetters.length : 0,
+      edge: samples.filter(x => x.edge).length * 2 > samples.length,
+      numberOnly: samples.filter(x => x.numberOnly).length * 2 >= samples.length
+    }));
+  }
+  function showTip(tip) {
+    const box = $('scan-tip'), help = document.querySelector('.scan-help'); if (!box) return;
+    let text = tip ? tip.text : '';
+    // without a zoom button (many iPhones), only moving closer helps
+    if (tip && tip.key === 'small' && $('scan-zoom')?.hidden !== false) text = '文字が小さすぎます。ピントが合う範囲で、もう少し近づけてください。';
+    box.hidden = !tip; box.textContent = text; box.dataset.key = tip ? tip.key : '';
+    if (help) help.hidden = Boolean(tip);
+    $('scan-frame')?.classList.toggle('is-trouble', Boolean(tip));
+  }
+  function showSeen(text) {
+    const box = $('scan-seen'); if (!box) return;
+    const line = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    box.hidden = !line; box.textContent = line ? `読み取り中の文字：${line}` : '';
   }
   function collection() {
     return typeof userCollection !== 'undefined' && typeof saveCollection === 'function' ? userCollection : null;
@@ -275,19 +513,22 @@
     box.append(thumb(card), text, step);
     if (delta > 0) setStatus(added > 1 ? `${title(card)}：${added}枚追加` : `追加しました：${title(card)}`);
   }
-  function showChoices(cards) {
-    const box = $('scan-result'); if (box.dataset.choices === cards.map(c => c.name).join('|')) return;
-    box.replaceChildren(); box.dataset.choices = cards.map(c => c.name).join('|');
-    setStatus('同じ型番のカードが複数あります。登録するカードを選んでください。');
+  function showChoices(cards, heading) {
+    const box = $('scan-result'), key = (heading ? 'guess:' : '') + cards.map(c => c.name).join('|');
+    if (box.dataset.choices === key) return;
+    box.replaceChildren(); box.dataset.choices = key;
+    setStatus(heading ? 'はっきり読めません。もしかしてこのカード？（タップで追加）' : '同じ型番のカードが複数あります。登録するカードを選んでください。');
     const list = el('div', 'scan-choices');
+    if (heading) list.classList.add('is-guess');
     cards.slice(0, 6).forEach(card => {
       const b = el('button', 'scan-choice'); b.type = 'button';
-      b.append(thumb(card), el('span', '', title(card)));
-      b.addEventListener('click', () => { box.dataset.choices = ''; add(card, 1); lastAdded = { name: card.name, at: Date.now(), cleared: false }; });
+      b.append(thumb(card), el('span', '', title(card)), el('small', '', codeOf(card.name)));
+      b.addEventListener('click', () => { box.dataset.choices = ''; guessed.clear(); add(card, 1); lastAdded = { name: card.name, at: Date.now(), cleared: false }; });
       list.append(b);
     });
     box.append(list);
   }
+  const showGuesses = cards => showChoices(cards, true);
   function drawLog() {
     const log = $('scan-log'); if (!log) return;
     log.replaceChildren();
@@ -295,7 +536,9 @@
     log.append(el('span', 'scan-log-title', `この画面で追加：${history.length}枚`));
   }
 
-  window.TCGScanner = { open: start, close: stop, _handle: handle, _ocr: async (canvas, psm) => { const w = await getWorker(); if (psm) await w.setParameters({ tessedit_pageseg_mode: psm }); return w.recognize(canvas); } };
+  window.TCGScanner = { open: start, close: stop, _handle: handle, _learn: learn, _measureImage: measureImage,
+    _lastSample: () => samples[samples.length - 1], _resetTips: () => { misses = 0; samples = []; recent = []; guessed.clear(); showTip(null); },
+    _ocrFull: async (canvas, psm) => { const w = await getWorker(); if (psm) await w.setParameters({ tessedit_pageseg_mode: psm }); return w.recognize(canvas, {}, { text: true, blocks: true }); }, _ocr: async (canvas, psm) => { const w = await getWorker(); if (psm) await w.setParameters({ tessedit_pageseg_mode: psm }); return w.recognize(canvas); } };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('scan-overlay') && !$('scan-overlay').hidden) stop(); });
   function bind() { $('scan-open')?.addEventListener('click', start); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
