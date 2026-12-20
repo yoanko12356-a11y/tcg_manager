@@ -204,7 +204,7 @@
     if (body.length > MAX_LENGTH) { chat.notice = `メッセージは${MAX_LENGTH}文字までです（今 ${body.length}文字）。`; draw(); return; }
     const item = { cid: uuid(), gid: chat.gid, owner: me, body, cards: chat.attach.slice(), created: new Date().toISOString(), status: 'sending' };
     outbox.push(item); saveOutbox();
-    chat.draft = ''; chat.attach = []; chat.notice = '';
+    chat.draft = ''; chat.attach = []; chat.notice = ''; chat.mention = null; chat.mentionBox.hidden = true;
     draw({ stick: true, composer: true });
     deliver(item);
   }
@@ -244,6 +244,46 @@
     const g = window.TCGGroups && window.TCGGroups.state().groups.find(x => x.id === gid), mine = g && g.members.find(m => m.user_id === me);
     return Boolean(mine && mine.suggest_in_chat === false);
   }
+  // ---------- mentions (@名前, @全員; mentions.js) ----------
+  const isGroupChat = () => { const g = window.TCGGroups && window.TCGGroups.state().groups.find(x => x.id === chat.gid); return !g || g.kind !== 'dm'; };
+  const memberNames = () => chat.members.map(m => m.display_name);
+  const myName = () => { const m = memberOf(me); return m ? m.display_name : ''; };
+  function textNode(text) {
+    const p = el('p', 'chat-text'), M = window.TCGMentions;
+    if (!M || !isGroupChat()) { p.textContent = text; return p; }
+    M.parse(text, memberNames()).forEach(part => p.append(part.name
+      ? el('span', 'chat-mention' + (part.name === M.ALL || part.name === myName() ? ' is-me' : ''), part.text) : document.createTextNode(part.text)));
+    return p;
+  }
+  // The list of names over the input while 「@…」 is being typed.
+  function drawMentions() {
+    const box = chat.mentionBox, M = window.TCGMentions, input = chat.input;
+    const at = M && isGroupChat() && document.activeElement === input && input.selectionStart === input.selectionEnd ? M.typing(input.value, input.selectionStart) : null;
+    const people = at ? chat.members.filter(m => !m.left_at && m.user_id !== me) : [];
+    const names = at ? M.suggest(at.query, [...people.map(m => m.display_name), ...(people.length > 1 ? [M.ALL] : [])]).slice(0, 20) : [];
+    box.replaceChildren(); box.hidden = !names.length; chat.mention = names.length ? { ...at, names, on: 0 } : null;
+    names.forEach((name, i) => {
+      const who = people.find(m => m.display_name === name), b = btn('', 'chat-mention-pick' + (i ? '' : ' is-on'), () => pickMention(name));
+      // keeps the keyboard open while the list is touched
+      b.addEventListener('mousedown', e => e.preventDefault());
+      b.append(who ? avatarOf(who.user_id) : el('span', 'chat-avatar chat-avatar-initial', '全'), el('span', '', name === M.ALL && !who ? '全員にメンション' : name));
+      box.append(b);
+    });
+  }
+  function moveMention(by) {
+    const m = chat.mention, list = [...chat.mentionBox.children]; m.on = (m.on + by + list.length) % list.length;
+    list.forEach((b, i) => b.classList.toggle('is-on', i === m.on)); list[m.on].scrollIntoView({ block: 'nearest' });
+  }
+  function pickMention(name) {
+    const m = chat.mention, input = chat.input; if (!m) return;
+    const end = m.start + 1 + m.query.length;
+    if (chat.composing) { input.blur(); chat.composing = false; } // ends the Japanese conversion in progress
+    const rest = input.value.slice(end), gap = /^\s/.test(rest) ? '' : ' ';
+    chat.draft = input.value.slice(0, m.start) + '@' + name + gap + rest;
+    input.value = chat.draft; input.focus();
+    const caret = m.start + 1 + name.length + 1; input.setSelectionRange(caret, caret);
+    chat.mention = null; chat.mentionBox.hidden = true; chat.sendBtn.disabled = false; fitInput();
+  }
   function messageNode(msg, pending) {
     const mine = msg.sender_id === me;
     const row = el('div', 'chat-msg ' + (mine ? 'chat-mine' : 'chat-theirs'));
@@ -257,7 +297,8 @@
       bubble.textContent = msg.deleted_by === msg.sender_id ? 'メッセージの送信を取り消しました' : 'メッセージは削除されました';
     } else {
       const shownText = withoutCardLinks(msg.body);
-      if (shownText) bubble.append(el('p', 'chat-text', shownText));
+      if (shownText) bubble.append(textNode(shownText));
+      if (!mine && window.TCGMentions && isGroupChat() && window.TCGMentions.mentions(shownText, memberNames(), myName())) row.classList.add('chat-mentions-me');
       // A shared deck link (?deck=CODE) shows as a deck card that opens the deck.
       const deckCode = msg.body && (String(msg.body).match(/[?&]deck=([A-HJ-NP-Z2-9]{10})\b/) || [])[1];
       if (deckCode && window.TCGDeckShare) bubble.append(window.TCGDeckShare.chatPreview(deckCode, isSuggestion(msg.body)));
@@ -375,19 +416,33 @@
     const cardBtn = btn('', 'chat-card-btn', () => openPicker({ initial: chat.attach, owned: window.TCGFriends?.myEntries(), onDone: list => { chat.attach = list; draw({ composer: true }); chat.input.focus(); } }), 'カードを添付');
     const cardIcon = el('img'); cardIcon.src = 'images/nav-collection.svg'; cardIcon.alt = '';
     cardBtn.append(cardIcon, el('span', '', 'カード'));
-    const input = el('textarea', 'chat-input'); input.rows = 1; input.placeholder = 'メッセージを入力'; input.maxLength = MAX_LENGTH + 200;
+    const input = el('textarea', 'chat-input'); input.rows = 1; input.placeholder = isGroupChat() ? '@でメンション' : 'メッセージを入力'; input.maxLength = MAX_LENGTH + 200;
     input.setAttribute('aria-label', 'メッセージ');
-    input.addEventListener('input', () => { chat.draft = input.value; chat.sendBtn.disabled = !chat.draft.trim() && !chat.attach.length; fitInput(); });
+    input.addEventListener('input', () => { chat.draft = input.value; chat.sendBtn.disabled = !chat.draft.trim() && !chat.attach.length; fitInput(); drawMentions(); });
+    ['click', 'keyup'].forEach(type => input.addEventListener(type, e => { if (type === 'click' || /^(Arrow(Left|Right)|Home|End)$/.test(e.key)) drawMentions(); }));
+    input.addEventListener('compositionstart', () => { chat.composing = true; });
+    input.addEventListener('compositionend', () => { chat.composing = false; });
+    input.addEventListener('blur', () => setTimeout(() => { if (chat && chat.input === input && document.activeElement !== input) { chat.mention = null; mentionBox.hidden = true; } }, 200));
+    const mentionBox = el('div', 'chat-mention-box'); mentionBox.hidden = true;
     // Enter sends on a computer (Shift+Enter for a new line). On phones the keyboard's return key adds a new line.
     const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    input.addEventListener('keydown', e => {
+      if (!chat.mention || e.isComposing || e.keyCode === 229) return;
+      const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (move) moveMention(move);
+      else if (e.key === 'Enter' || e.key === 'Tab') pickMention(chat.mention.names[chat.mention.on]);
+      else if (e.key === 'Escape') { chat.mention = null; mentionBox.hidden = true; }
+      else return;
+      e.preventDefault(); e.stopImmediatePropagation();
+    });
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !coarse) { e.preventDefault(); send(); } });
     const sendBtn = btn('送信', 'chat-send', send);
     const tradeRow = el('div', 'chat-trade-row'); tradeRow.hidden = true; // what to do with the attached cards (friends.js)
     bar.append(cardBtn, input, sendBtn);
-    composer.append(attachRow, tradeRow, noticeBox, bar);
+    composer.append(attachRow, tradeRow, noticeBox, mentionBox, bar);
     root.append(status, list, newPill, composer);
     container.append(root);
-    Object.assign(chat, { root, status, list, newPill, attachRow, noticeBox, input, sendBtn, tradeRow });
+    Object.assign(chat, { root, status, list, newPill, attachRow, noticeBox, input, sendBtn, tradeRow, mentionBox });
   }
 
   // ---------- card picker ----------

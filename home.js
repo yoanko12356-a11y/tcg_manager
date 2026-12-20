@@ -141,7 +141,12 @@
     head.append(name);
     if (!dm) head.append(el('span', 'home-group-size', `(${active})`));
     if (m) head.append(el('span', 'home-group-time', timeText(m.created_at)));
-    text.append(head, el('span', 'home-group-meta' + (n ? ' is-unread' : ''), m ? preview(g, m, G.state().user.id) : 'まだメッセージはありません'));
+    const meta = el('span', 'home-group-meta' + (n ? ' is-unread' : '')), myId = G.state().user.id, mine = g.members.find(x => x.user_id === myId);
+    if (n && m && !dm && !m.deleted_at && m.sender_id !== myId && mine && window.TCGMentions && window.TCGMentions.mentions(m.body, g.members.map(x => x.display_name), mine.display_name)) {
+      meta.append(el('b', 'home-group-mention', '@あなた '));
+    }
+    meta.append(m ? preview(g, m, myId) : 'まだメッセージはありません');
+    text.append(head, meta);
     row.append(text);
     if (n) row.append(el('span', 'group-unread', n > 99 ? '99+' : String(n)));
     return row;

@@ -2506,3 +2506,13 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
 .talk-add { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 13px 14px; border: 1px solid #cbd5e1; border-radius: 12px; background: #fff; color: #0f172a; font: inherit; text-align: left; cursor: pointer; }
 .talk-add:hover { border-color: #3f87a6; background: #f3f9fc; }
 .talk-add small { color: #64748b; font-size: .8rem; }
+
+/* ===== チャットのメンション（@名前・@全員） ===== */
+.chat-mention { color: #1f6f8f; font-weight: 700; }
+.chat-mention.is-me { padding: 0 3px; border-radius: 5px; background: #ffe08a; color: #5b3b00; }
+.chat-mentions-me .chat-bubble { border-color: #f0b429; background: #fffaeb; }
+.chat-mention-box { display: grid; gap: 2px; max-height: 200px; overflow-y: auto; margin-bottom: 8px; padding: 4px; border: 1px solid #cbd5e1; border-radius: 12px; background: #fff; }
+.chat-mention-box[hidden] { display: none; }
+.chat-mention-pick { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: #1f2937; font: inherit; font-size: .92rem; text-align: left; cursor: pointer; }
+.chat-mention-pick.is-on, .chat-mention-pick:hover { background: #e3f2f8; }
+.home-group-mention { color: #b45309; font-weight: 700; }
