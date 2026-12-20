@@ -2462,3 +2462,7 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
 .chat-attach-item .chat-card { width: 56px; max-width: 56px; min-width: 0; }
 .chat-attach-row { padding-top: 6px; }
 .chat-trade { margin-bottom: 8px; }
+/* 「このカード、譲ってくれる？」 */
+.trade-request { border-left: 3px solid #f59e0b; padding-left: 8px; }
+.trade-pick.is-picked .trade-card { outline: 3px solid #0e7490; outline-offset: 2px; border-radius: 8px; }
+.trade-pick .share-primary, .trade-pick .share-secondary { padding: 4px 8px; font-size: .72rem; white-space: nowrap; }

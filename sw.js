@@ -13,7 +13,9 @@ self.addEventListener('push', event => {
     icon: new URL('images/icons/logo-192.png', scope).href,
     badge: new URL('images/icons/logo-192.png', scope).href,
     tag: data.tag || undefined,
-    renotify: Boolean(data.tag),
+    // quiet: an update of an earlier notification ("あと1枚", "揃いました") replaces it without sound
+    renotify: Boolean(data.tag) && !data.quiet,
+    silent: Boolean(data.quiet),
     data: { url }
   }));
 });

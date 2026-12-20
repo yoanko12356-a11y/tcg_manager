@@ -12,7 +12,7 @@
   const STATUS = { proposed: '返事待ち', accepted: '受け渡し待ち', declined: '見送り', cancelled: 'キャンセル', completed: '完了', lent: '貸出中', returned: '返却済み' };
   const ACTION = { propose: '提案', accept: 'OK', decline: '見送り', cancel: 'キャンセル', done: '受け渡し完了', undo: '完了の取り消し', return: '返却' };
   const $ = id => document.getElementById(id);
-  let user = null, ready = false, data = { profile: null, friends: [], blocked: [] }, trades = [], matches = [], loading = null, again = false;
+  let user = null, ready = false, data = { profile: null, friends: [], blocked: [] }, trades = [], matches = [], requests = [], loading = null, again = false;
 
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function btn(text, cls, onClick, label) {
@@ -51,9 +51,11 @@
         again = false;
         const uid = user && user.id;
         try {
-          const [f, t, m] = await Promise.all([rpc('my_friends'), rpc('my_trades'), rpc('trade_matches')]);
+          // card requests come from supabase/012_card_requests.sql; until it is run there are none
+          const [f, t, m, q] = await Promise.all([rpc('my_friends'), rpc('my_trades'), rpc('trade_matches'), rpc('my_card_requests').catch(() => [])]);
           if (!user || user.id !== uid) continue;
-          data = f || data; trades = t || []; matches = m || [];
+          data = f || data; trades = t || []; matches = m || []; requests = q || [];
+          closeDoneNotices();
           const first = !ready; ready = true;
           if (first) resumeLink();
         } catch (e) { if (missing(e)) ready = false; /* otherwise keep what is shown */ }
@@ -540,12 +542,71 @@
     text.append(el('strong', '', '譲渡の相談'), el('small', '', t ? STATUS[t.status] : '相談している2人だけが開けます')); b.append(text); b.disabled = !t; return b;
   }
 
+  // ---------- 「このカード、譲ってくれる？」 (a shared deck is missing a card I hold) ----------
+  function requestRow(r) {
+    const row = el('div', 'trade-match trade-request'), text = el('div', 'trade-row-text');
+    text.append(el('strong', '', `${r.title} があと${r.remaining}枚必要`), el('small', '', `${r.owner_name}さんのデッキ「${r.deck_name}」・あなたの所持 ${r.held}枚`));
+    const ops = el('div', 'trade-match-ops');
+    ops.append(btn('譲る', 'share-primary', () => openRequestView(r)));
+    text.append(ops); row.append(cardThumb({ name: r.name, count: r.remaining, image: r.image }, 'is-small'), text);
+    return row;
+  }
+  function openRequestView(r) {
+    const { d, body, show, msg } = sheet('trade-request', 'このカード、譲ってくれる？');
+    let pick = (r.printings[0] || {}).name || '';
+    const howMany = () => Math.min(r.remaining, Number((r.printings.find(p => p.name === pick) || {}).count) || 0);
+    body.append(el('p', 'share-note', `${r.owner_name}さんのデッキ「${r.deck_name}」に「${r.title}」があと${r.remaining}枚必要です。` +
+      '早い者勝ちです。「譲る」を押すと、その場で受け渡し待ちの譲渡になります。'));
+    const list = el('div', 'trade-cards');
+    const draw = () => {
+      list.replaceChildren();
+      r.printings.forEach(p => {
+        const tile = el('div', 'trade-pick' + (p.name === pick ? ' is-picked' : ''));
+        tile.append(cardThumb({ name: p.name, count: p.count }));
+        if (r.printings.length > 1) {
+          const choose = btn(p.name === pick ? '選択中' : 'これを譲る', p.name === pick ? 'share-primary' : 'share-secondary', () => { pick = p.name; draw(); });
+          choose.setAttribute('aria-pressed', String(p.name === pick)); tile.append(choose);
+        }
+        list.append(tile);
+      });
+      give.textContent = `${howMany()}枚譲る`;
+    };
+    if (r.printings.length > 1) body.append(el('p', 'share-note', '譲るカード（版）を選んでください。'));
+    let busy = false;
+    const give = btn('', 'share-primary', () => agree(async () => {
+      if (busy) return; busy = true; give.disabled = true; msg('');
+      try { const t = await rpc('approve_card_request', { rid: r.id, card_name: pick }); await refresh(); d.close(); if (t) openTradeView(t); }
+      catch (err) { msg(friendly(err), true); refresh(); }
+      busy = false; give.disabled = false;
+    }));
+    body.append(list, el('div', 'trade-ops'));
+    body.lastChild.append(give, btn('今はしない', 'share-secondary', () => d.close()));
+    draw(); show();
+  }
+  async function openRequest(id) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+    if (!user) { window.TCGAccount?.open(); return; }
+    await refresh();
+    const r = requests.find(x => x.id === id);
+    if (r) openRequestView(r); else window.alert('この募集はもう終わったか、今は答えられません。');
+  }
+  // Notifications of requests that are over are taken off the phone when the site opens.
+  async function closeDoneNotices() {
+    try {
+      const reg = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration(); if (!reg || !reg.getNotifications) return;
+      const open = new Set(requests.map(r => 'request-' + r.id));
+      (await reg.getNotifications()).forEach(n => { if (/^request-/.test(n.tag || '') && !open.has(n.tag)) n.close(); });
+    } catch (e) { /* ignore */ }
+  }
+
   // ---------- home ----------
   function renderHome() {
     const box = $('home-trades'), list = $('home-trade-list'); if (!box || !list) return;
-    const open = ready && user ? trades.filter(t => todo(t) || t.status === 'lent') : [], found = ready && user ? matches : [];
-    box.hidden = !open.length && !found.length; list.replaceChildren();
+    const open = ready && user ? trades.filter(t => todo(t) || t.status === 'lent') : [], found = ready && user ? matches : [], asked = ready && user ? requests : [];
+    box.hidden = !open.length && !found.length && !asked.length; list.replaceChildren();
     if (box.hidden) return;
+    asked.slice(0, 5).forEach(r => list.append(requestRow(r)));
+    if (asked.length > 5) list.append(el('p', 'home-empty', `ほか${asked.length - 5}件の募集`));
     open.slice(0, 5).forEach(t => list.append(tradeRow(t)));
     found.slice(0, 6).forEach(m => {
       const row = el('div', 'trade-match'), held = m.cards.reduce((n, c) => n + c.count, 0), gid = m.dm_id || m.group_ids[0], card = m.cards[0];
@@ -561,7 +622,7 @@
   // ---------- links (?friend=CODE, ?trade=ID, ?friends=1) ----------
   function captureLink() {
     const params = new URLSearchParams(location.search), keep = {};
-    ['friend', 'trade', 'friends'].forEach(k => { if (params.has(k)) { keep[k] = params.get(k); params.delete(k); } });
+    ['friend', 'trade', 'friends', 'request'].forEach(k => { if (params.has(k)) { keep[k] = params.get(k); params.delete(k); } });
     if (!Object.keys(keep).length) return;
     store(PENDING_KEY, keep); // survives the Google login round trip
     history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash);
@@ -572,12 +633,13 @@
     if (p.friends || p.friend) G().showFriends();
     if (p.friend) openAdd(String(p.friend).toUpperCase().replace(/[^A-Z0-9]/g, ''));
     if (p.trade) openTrade(p.trade);
+    if (p.request) openRequest(p.request);
   }
 
   document.addEventListener('tcg:auth', e => {
     const next = (e.detail && e.detail.user) || null;
     if ((next && next.id) === (user && user.id)) { user = next; return; }
-    user = next; ready = false; data = { profile: null, friends: [], blocked: [] }; trades = []; matches = [];
+    user = next; ready = false; data = { profile: null, friends: [], blocked: [] }; trades = []; matches = []; requests = [];
     renderHome(); if (user) refresh(); else if (store(PENDING_KEY)) window.TCGAccount?.open();
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
@@ -587,5 +649,5 @@
   function start() { $('home-trades-all')?.addEventListener('click', openTrades); renderHome(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
-  window.TCGFriends = { available: () => ready && Boolean(user), badge, profileName, page, settings, memberActions, friendMenu, attachActions, myEntries, chatPreview, openTrade, openTrades, renderHome, refresh };
+  window.TCGFriends = { available: () => ready && Boolean(user), badge, profileName, page, settings, memberActions, friendMenu, attachActions, myEntries, chatPreview, openTrade, openTrades, openRequest, renderHome, refresh };
 })();
