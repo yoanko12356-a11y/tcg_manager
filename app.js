@@ -1886,8 +1886,32 @@ function renderFavoriteCards() {
 
 // コレクションの枚数が増えた分だけ、同じカードをほしいものから減らす（lists-core.js）。
 let collectionBefore = null;
+// コレクションに追加した日時（並べ替えの「追加順」用）。{ カード名: ミリ秒 } をこの端末に保存する。
+// 枚数が増えたときに今の時刻を付ける。この仕組みより前から登録してあるカードは日時がないので、
+// それより古いものとして、コレクションに入っている順に並べる。
+const COLLECTION_ADDED_KEY = 'tcg_collection_added';
+let collectionAdded = (() => { try { return JSON.parse(localStorage.getItem(COLLECTION_ADDED_KEY)) || {}; } catch (e) { return {}; } })();
+function stampCollectionAdded(before, after) {
+  const now = Date.now();
+  let changed = false;
+  for (const [name, count] of Object.entries(after || {})) {
+    if ((Number(count) || 0) > (Number((before || {})[name]) || 0)) { collectionAdded[name] = now; changed = true; }
+  }
+  for (const name of Object.keys(collectionAdded)) {
+    if (!((Number((after || {})[name]) || 0) > 0)) { delete collectionAdded[name]; changed = true; }
+  }
+  if (changed) { try { localStorage.setItem(COLLECTION_ADDED_KEY, JSON.stringify(collectionAdded)); } catch (e) { /* 並べ替えに使うだけ */ } }
+}
+function collectionAddedRank() {
+  const names = Object.keys(userCollection);
+  const order = new Map(names.map((name, i) => [name, i]));
+  // 日時のないカードは日時のあるどのカードよりも前（古い）扱い
+  return card => collectionAdded[card.name] || (order.has(card.name) ? order.get(card.name) - names.length : -names.length - 1);
+}
+
 function saveCollection() {
   localStorage.setItem('tcg_collection', JSON.stringify(userCollection));
+  stampCollectionAdded(collectionBefore || {}, userCollection);
   document.dispatchEvent(new Event('tcg:collection-saved'));
   const settled = window.TCGListsCore ? window.TCGListsCore.settle(userFavorite, collectionBefore || {}, userCollection) : [];
   collectionBefore = { ...userCollection };
@@ -1902,7 +1926,7 @@ function saveCollection() {
 document.addEventListener('tcg:data-synced', e => {
   const changed = (e && e.detail) || {};
   try {
-    if (changed.collection) { userCollection = JSON.parse(localStorage.getItem('tcg_collection')) || {}; collectionBefore = { ...userCollection }; }
+    if (changed.collection) { const before = collectionBefore || {}; userCollection = JSON.parse(localStorage.getItem('tcg_collection')) || {}; if (Object.keys(before).length) stampCollectionAdded(before, userCollection); collectionBefore = { ...userCollection }; }
     if (changed.favorite) userFavorite = JSON.parse(localStorage.getItem('tcg_favorite')) || {};
   } catch (err) { return; }
   if (changed.collection && document.body.classList.contains('collection-mode')) renderCollectionCards();
@@ -2189,6 +2213,9 @@ function renderCollectionCards() {
     displayCards.sort((a, b) => (parseInt(b.cost, 10) || -1) - (parseInt(a.cost, 10) || -1));
   } else if (sortOrder === 'cost-asc') {
     displayCards.sort((a, b) => (parseInt(a.cost, 10) || 999) - (parseInt(b.cost, 10) || 999));
+  } else if (sortOrder === 'added-new' || sortOrder === 'added-old') {
+    const rank = collectionAddedRank(), dir = sortOrder === 'added-new' ? -1 : 1;
+    displayCards.sort((a, b) => dir * (rank(a) - rank(b)));
   }
 
   if (displayCards.length === 0) {
