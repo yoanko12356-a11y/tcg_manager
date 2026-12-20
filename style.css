@@ -2073,9 +2073,15 @@ body.scan-open { overflow: hidden; }
 .scan-zoom { margin-left: auto; margin-right: 10px; border: 1px solid #fff8; background: #0006; color: #fff; height: 36px; padding: 0 14px; border-radius: 18px; font-size: 14px; cursor: pointer; }
 .scan-zoom[hidden] { display: none; }
 .scan-close { border: 0; background: #0006; color: #fff; width: 40px; height: 40px; border-radius: 50%; font-size: 26px; line-height: 40px; cursor: pointer; }
-.scan-frame { position: absolute; left: 50%; top: 40%; width: min(78vw, 520px); height: min(18vw, 120px); transform: translate(-50%, -50%); border: 3px solid #9dccdf; border-radius: 10px; box-shadow: 0 0 0 100vmax #0007; }
-.scan-help { position: absolute; left: 50%; top: calc(40% + min(9vw, 60px) + 14px); transform: translateX(-50%); width: min(86vw, 540px); margin: 0; font-size: .82rem; line-height: 1.5; text-align: center; text-shadow: 0 1px 3px #000; }
+.scan-frame { position: absolute; left: 50%; top: 48%; width: min(78vw, 520px); height: min(18vw, 120px); transform: translate(-50%, -50%); border: 3px solid #9dccdf; border-radius: 10px; box-shadow: 0 0 0 100vmax #0007; }
+.scan-help { position: absolute; left: 50%; top: calc(48% + min(9vw, 60px) + 14px); transform: translateX(-50%); width: min(86vw, 540px); margin: 0; font-size: .82rem; line-height: 1.5; text-align: center; text-shadow: 0 1px 3px #000; }
 .scan-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 14px calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(#0000, #000c 30%); display: flex; flex-direction: column; gap: 8px; }
+.scan-bottom:not(:has(.scan-log-title)) { display: none; }
+.scan-head { position: absolute; left: 10px; right: 10px; top: calc(62px + env(safe-area-inset-top)); display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 12px; background: #000b; }
+.scan-step { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.scan-step-btn { width: 38px; height: 38px; border: 1px solid #fff8; border-radius: 50%; background: #0005; color: #fff; font-size: 22px; line-height: 1; cursor: pointer; }
+.scan-step-btn:disabled { opacity: .35; cursor: default; }
+.scan-step-count { min-width: 2em; text-align: center; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .scan-status { margin: 0; font-size: .9rem; font-weight: 700; }
 .scan-status.is-error { color: #fecaca; }
 .scan-result { display: flex; align-items: center; gap: 10px; }
@@ -2084,7 +2090,6 @@ body.scan-open { overflow: hidden; }
 .scan-result-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .scan-result-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scan-result-text span { font-size: .78rem; color: #cbd5e1; }
-.scan-undo { border: 1px solid #fff8; background: #0004; color: #fff; border-radius: 999px; padding: 7px 14px; font: inherit; font-size: .82rem; cursor: pointer; flex-shrink: 0; }
 .scan-choices { display: flex; gap: 8px; overflow-x: auto; }
 .scan-choice { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 90px; flex-shrink: 0; border: 1px solid #fff6; border-radius: 8px; background: #0005; color: #fff; padding: 6px; font: inherit; font-size: .7rem; cursor: pointer; }
 .scan-choice span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2422,3 +2427,18 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
 .friend-collection-item .trade-card { width: 100%; }
 .friend-collection-item .share-primary { padding: 5px 8px; font-size: .74rem; white-space: nowrap; }
 .chat-trade:disabled { cursor: default; opacity: .8; }
+
+/* Collection: hold a card, then swipe down to take one away (phones) */
+#collection-results-grid .card-item { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+#collection-results-grid .card-item.is-swipe-held { transition: none; box-shadow: 0 8px 20px rgba(15, 23, 42, .28); z-index: 2; position: relative; }
+#collection-results-grid .card-item.is-swipe-held { overflow: visible; }
+#collection-results-grid .swipe-hint { position: absolute; inset: 8px 0 30%; z-index: 3; display: flex; flex-direction: column; justify-content: space-between; align-items: center; pointer-events: none; }
+#collection-results-grid .swipe-hint span { padding: 2px 10px; border-radius: 999px; background: #1e293bdd; color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; transition: background .15s, transform .15s; }
+#collection-results-grid .swipe-hint .swipe-down.is-off { background: #64748bdd; font-weight: 500; }
+#collection-results-grid .card-item.is-swipe-up .swipe-up { background: #2563eb; transform: scale(1.12); }
+#collection-results-grid .card-item.is-swipe-down .swipe-down:not(.is-off) { background: #dc2626; transform: scale(1.12); }
+#collection-results-grid .card-item.is-swipe-denied { animation: collection-shake .35s; }
+@keyframes collection-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.collection-swipe-note { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translate(-50%, 12px); z-index: 4000; padding: 8px 16px; border-radius: 999px;
+  background: #1e293b; color: #fff; font-size: .85rem; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: calc(100vw - 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.collection-swipe-note.is-shown { opacity: 1; transform: translate(-50%, 0); }
