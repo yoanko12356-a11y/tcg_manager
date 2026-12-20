@@ -2098,6 +2098,8 @@ body.scan-open { overflow: hidden; }
 .scan-choices { display: flex; gap: 8px; overflow-x: auto; }
 .scan-choice { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 90px; flex-shrink: 0; border: 1px solid #fff6; border-radius: 8px; background: #0005; color: #fff; padding: 6px; font: inherit; font-size: .7rem; cursor: pointer; }
 .scan-choice span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-choice small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .6rem; opacity: .8; letter-spacing: -.02em; }
+.scan-choices.is-guess .scan-choice { border-style: dashed; border-color: #ffd27a; }
 .scan-log { font-size: .75rem; color: #cbd5e1; }
 @media (max-width: 768px) { .scan-entry { padding: 8px 14px 0; } }
 

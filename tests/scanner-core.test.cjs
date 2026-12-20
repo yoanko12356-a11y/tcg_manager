@@ -74,3 +74,32 @@ test('scanner: the number part is noticed even with letters stuck to it', () => 
   assert.ok(!S.numberSeen(i4, 'RE EX'));
   assert.ok(!S.numberSeen(i4, '12/77'));
 });
+const deck = [
+  { name: 'アルカディアス・モモキング(DM26SD1 2F/11)', detail_url: 'https://dm.takaratomy.co.jp/card/detail/?id=dm26sd1-o002F' },
+  { name: '地封龍 ギャイア(DM26SD1 2F/11)', detail_url: 'https://dm.takaratomy.co.jp/card/detail/?id=dm26sd1-y002F' },
+  { name: '超竜ヴァルキリアス(DM26SD1 2F/11)', detail_url: 'https://dm.takaratomy.co.jp/card/detail/?id=dm26sd1-g002F' },
+  { name: '轟く革命 レッドギラゾーン(DM26SD1 2F/10)', detail_url: 'https://dm.takaratomy.co.jp/card/detail/?id=dm26sd1-k002F' },
+  { name: '別セット(DM25RP1 2F/11)', detail_url: 'https://dm.takaratomy.co.jp/card/detail/?id=dm25rp1-002F' }
+];
+test('scanner: the deck letter after the set tells apart decks that share a number (26SD1O 2F/11)', () => {
+  const i = S.buildIndex(deck);
+  assert.deepEqual(names(S.match(i, '26SD1O SR 2F/11')), ['アルカディアス・モモキング(DM26SD1 2F/11)']);
+  assert.deepEqual(names(S.match(i, '26SD1Y 2F/11')), ['地封龍 ギャイア(DM26SD1 2F/11)']);
+  // readings of a real photo of 26SD1K SR 2F/10 (the boxed SR comes out as letters)
+  for (const text of ['26SD1KED2F/10', '26SD1KG2F/10', '265D1K32F/10', 'X 26SD1\n2F/10'])
+    assert.deepEqual(names(S.match(i, text)), ['轟く革命 レッドギラゾーン(DM26SD1 2F/10)'], text);
+  assert.equal(S.match(i, '26SD1 2F/11').cards.length, 3); // no letter: still ambiguous
+});
+test('scanner: guesses likely cards from a partial or misread code', () => {
+  const i = S.buildIndex(deck.concat([{ name: 'フェアリー・Re:ライフ(DM23BD5 57/60)' }, { name: '別(DM24RP1 57/60)' }]));
+  const top = (t, n = 1) => S.guess(i, t, 5).slice(0, n).map(x => x.card.name);
+  // "10" misread as "11": the deck letter K still points at the right card, ahead of decks O, Y, G
+  assert.deepEqual(top('26SD1K SR 2F/11'), ['轟く革命 レッドギラゾーン(DM26SD1 2F/10)']);
+  // the number cut off at the edge
+  assert.deepEqual(top('238D5 [3 57/6'), ['フェアリー・Re:ライフ(DM23BD5 57/60)']);
+  // ranked, and a number with no set behind it guesses nothing
+  const g = S.guess(i, '26SD1K SR 2F/11', 5);
+  for (let k = 1; k < g.length; k++) assert.ok(g[k - 1].score >= g[k].score);
+  assert.deepEqual(S.guess(i, '2F/11', 5), []);
+  assert.deepEqual(S.guess(i, '', 5), []);
+});
