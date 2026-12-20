@@ -638,5 +638,10 @@
   function start() { $('home-trades-all')?.addEventListener('click', openTrades); renderHome(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
-  window.TCGFriends = { available: () => ready && Boolean(user), badge, profileName, incoming, isFriendChat, manage, openAdd, settings, memberActions, friendMenu, attachActions, myEntries, chatPreview, openTrade, openTrades, openRequest, renderHome, refresh };
+  // For a card this person posted in a chat: opens the proposal, or null when they do not show me their collection.
+  function askFor(gid, uid, name) {
+    const g = groups().find(x => x.id === gid), m = rowOf(g, uid);
+    return ready && m && canPropose(g, uid) && theyShow(uid) ? () => propose({ g, uid, name: m.display_name, cards: [{ name, count: 1 }] }) : null;
+  }
+  window.TCGFriends = { askFor, available: () => ready && Boolean(user), badge, profileName, incoming, isFriendChat, manage, openAdd, settings, memberActions, friendMenu, attachActions, myEntries, chatPreview, openTrade, openTrades, openRequest, renderHome, refresh };
 })();

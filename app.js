@@ -1263,6 +1263,17 @@ function openCardModal(cardData) {
   showFace(null);
   window.TCGCardFaces?.attach(document.getElementById('modal-card-img'), sourceCard, { start: cardData.face || 0, onFace: showFace });
   renderModalOwnership(sourceCard);
+  // チャットに貼ってあるカードを開いたときだけ出るボタン（chat.js）
+  const chatActions = document.getElementById('modal-chat-actions');
+  if (chatActions) {
+    chatActions.replaceChildren(...(cardData.actions || []).map(({ label, main, run }) => {
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'modal-chat-action' + (main ? ' is-main' : ''); button.textContent = label;
+      button.addEventListener('click', () => { document.getElementById('modal-close-btn').click(); run(); });
+      return button;
+    }));
+    chatActions.hidden = !chatActions.childElementCount;
+  }
   
   // === ここからショップ情報を動的に組み立てるよ！ ===
   const cardName = cardData.name;

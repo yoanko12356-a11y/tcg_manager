@@ -71,20 +71,21 @@
     if (typeof allCards === 'undefined' || !window.TCGDeckCore) return null;
     return allCards.find(c => window.TCGDeckCore.cardKey(c) === info.key) || null;
   }
-  function openCard(info) {
+  function openCard(info, actions) {
     const card = findCard(info);
     if (!card || typeof openCardModal !== 'function') return;
     // The detail screen takes the same shape as the search results (image / code / price / cardData).
     const snap = window.TCGDeckCore ? window.TCGDeckCore.snapshot(card) : {};
-    openCardModal({ image: card.image_url || card.image || card.img || info.image || '', name: card.name, code: snap.product_code || info.code || '', price: '¥—', cardData: card });
+    openCardModal({ image: card.image_url || card.image || card.img || info.image || '', name: card.name, code: snap.product_code || info.code || '', price: '¥—', cardData: card, actions });
   }
   function makeDeck(infos) {
     const cards = infos.map(findCard).filter(Boolean);
     if (!cards.length) { window.alert('カードの情報を読み込めませんでした。少し待ってからもう一度押してください。'); return; }
     window.TCGDeckUI.createDeckWith(cards);
   }
-  function cardTile(info, extra) {
-    const tile = btn('', 'chat-card', () => openCard(info), `${info.name || 'カード'}の詳細`);
+  // actions(): buttons to show in the card's detail.
+  function cardTile(info, extra, actions) {
+    const tile = btn('', 'chat-card', () => openCard(info, actions && actions()), `${info.name || 'カード'}の詳細`);
     const img = el('img'); img.alt = ''; img.loading = 'lazy';
     if (info.image) img.src = info.image; else img.classList.add('chat-card-noimage');
     img.addEventListener('error', () => { img.removeAttribute('src'); img.classList.add('chat-card-noimage'); }, { once: true });
@@ -381,6 +382,29 @@
     row.addEventListener('touchcancel', end);
   }
 
+  // What can be done with a card posted in the chat. Shown in the card's detail, so messages stay short.
+  function cardActions(msg, info) {
+    const list = [], theirs = msg.sender_id !== me && memberOf(msg.sender_id), card = findCard(info), full = (card && card.name) || info.name;
+    if (theirs && !theirs.left_at && msg.id > 0) {
+      list.push({ label: 'これ欲しい', main: true, run: () => wantCard(msg, info) });
+      const offer = window.TCGFriends && window.TCGFriends.askFor(chat.gid, msg.sender_id, full);
+      if (offer) list.push({ label: '譲渡を提案', run: offer });
+    }
+    if (window.TCGDeckUI && window.TCGDeckUI.createDeckWith) {
+      list.push({ label: 'このカードでデッキを作る', run: () => makeDeck([info]) });
+      if (msg.cards.length > 1) list.push({ label: `貼ってある${msg.cards.length}種でデッキを作る`, run: () => makeDeck(msg.cards) });
+    }
+    return list;
+  }
+  // Writes 「…」これ欲しい！ as an answer to that message; the person sends it themselves.
+  function wantCard(msg, info) {
+    if (!chat || !chat.messages.has(Number(msg.id))) return;
+    const text = `「${info.name}」これ欲しい！`;
+    const to = !replyOn && isGroupChat() ? `@${nameOf(msg.sender_id)} ` : '';
+    chat.draft = [chat.draft.trim(), to + text].filter(Boolean).join('\n');
+    if (replyOn) chat.reply = msg.id;
+    draw({ composer: true }); chat.input.focus();
+  }
   function messageNode(msg, pending) {
     const mine = msg.sender_id === me;
     const row = el('div', 'chat-msg ' + (mine ? 'chat-mine' : 'chat-theirs'));
@@ -406,12 +430,8 @@
       if (tradeId && window.TCGFriends) bubble.append(window.TCGFriends.chatPreview(tradeId));
       if (msg.cards && msg.cards.length) {
         const cards = el('div', 'chat-cards');
-        msg.cards.forEach(info => cards.append(cardTile(info)));
+        msg.cards.forEach(info => cards.append(cardTile(info, null, () => cardActions(msg, info))));
         bubble.append(cards);
-        if (window.TCGDeckUI && window.TCGDeckUI.createDeckWith) {
-          const label = msg.cards.length > 1 ? 'このカードたちでデッキを作る' : 'このカードでデッキを作る';
-          bubble.append(btn(label, 'chat-make-deck', () => makeDeck(msg.cards)));
-        }
       }
     }
     const meta = el('div', 'chat-meta');
@@ -433,7 +453,7 @@
     if (canRemove || canQuote) {
       bubble.classList.add('chat-has-actions');
       bubble.tabIndex = 0;
-      const toggle = e => { if (e.target.closest('.chat-card, .chat-make-deck, .chat-deck, .chat-quote')) return; chat.openActions = chat.openActions === msg.id ? null : msg.id; draw(); };
+      const toggle = e => { if (e.target.closest('.chat-card, .chat-deck, .chat-quote')) return; chat.openActions = chat.openActions === msg.id ? null : msg.id; draw(); };
       bubble.addEventListener('click', toggle);
       bubble.addEventListener('keydown', e => { if (e.key === 'Enter') toggle(e); });
       if (chat.openActions === msg.id) {

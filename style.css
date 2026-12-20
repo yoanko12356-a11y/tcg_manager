@@ -1951,8 +1951,6 @@ body.prices-off .card-price-info { display: none; }
 .chat-text { margin: 0; white-space: pre-wrap; font-size: .93rem; line-height: 1.55; }
 .chat-text + .chat-cards { margin-top: 6px; }
 .chat-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; width: min(64vw, 330px); }
-.chat-make-deck { display: block; margin-top: 6px; padding: 6px 12px; border: 1px solid #3b82f6; border-radius: 999px; background: #fff; color: #1d4ed8; font-size: 0.8rem; font-weight: bold; cursor: pointer; }
-.chat-make-deck:hover { background: #eef4ff; }
 .chat-card { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: inherit; min-width: 0; }
 .chat-card img { width: 100%; aspect-ratio: 63/88; object-fit: contain; border-radius: 4px; background: #e2e8f0; }
 .chat-card-name { font-size: .68rem; line-height: 1.25; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2562,3 +2560,12 @@ button.chat-quote { cursor: pointer; }
 .card-type-twinpact { display: flex; align-items: center; gap: 6px; font-size: .82rem; color: #475569; cursor: pointer; }
 .card-type-twinpact input { margin: 0; }
 .deck-filter-options .card-type-filter { margin: 8px 0; }
+
+/* ===== チャットに貼ってあるカードの詳細に出すボタン ===== */
+.modal-chat-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.modal-chat-actions[hidden] { display: none; }
+.modal-chat-action { padding: 8px 14px; border: 1px solid #3f87a6; border-radius: 999px; background: #fff; color: #0f3443; font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer; }
+.modal-chat-action.is-main { background: #3f87a6; color: #fff; }
+/* 貼ってあるカードは小さめに横へ並べる（タップすると大きく見られる） */
+.chat-cards { display: flex; flex-wrap: wrap; gap: 6px; width: auto; max-width: 282px; }
+.chat-cards .chat-card { flex: 0 0 66px; width: 66px; }
