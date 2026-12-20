@@ -971,7 +971,8 @@
     // 詳細条件の「カードタイプ」（文明の条件の上）
     if (typeof createCardTypeFilter === 'function') {
       typeFilter = createCardTypeFilter(requestSearch);
-      $('deck-civ-match').closest('label').before(typeFilter.node);
+      const civLabel = $('deck-civ-match').closest?.('label');
+      if (civLabel && civLabel.before) civLabel.before(typeFilter.node);
     }
     $('deck-reset-filters').addEventListener('click', () => {
       typeFilter?.reset();

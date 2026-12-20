@@ -472,6 +472,31 @@ function matchesUnifiedSearch(card, keywords) {
 
 // --- 検索・フィルター・ランキング処理を統合したメイン関数 ---
 // Shared by the main card search and the deck editor. Does not read or change DOM state.
+function matchesCardSearchFilters(card, filters = {}) {
+  const { normalizedKeywords = [], subQueryKeywords = [], slideConditions = [], selectedCivs = [],
+    matchMode = 'or', powerMin = NaN, powerMax = NaN, costMin = NaN, costMax = NaN, cardTypes = [], twinpact = true } = filters;
+  if (!matchesCardTypeFilter(card, cardTypes, twinpact)) return false;
+  if (!matchesUnifiedSearch(card, normalizedKeywords) || !matchesUnifiedSearch(card, subQueryKeywords)) return false;
+  // 追加キーワードは枠ごとに「または」、枠内のスペース区切りは「かつ」
+  if (slideConditions.length && !slideConditions.some(cond => matchesKeywordsByType(card, cond.keywords, cond.type))) return false;
+  if (selectedCivs.length) {
+    const civs = card._civList || [], individual = selectedCivs.filter(c => !['単色', '多色'].includes(c));
+    const multi = selectedCivs.includes('多色'), mono = selectedCivs.includes('単色');
+    if (individual.length) {
+      const extra = civs.some(c => !individual.includes(c));
+      if (matchMode === 'and') {
+        if (extra || !individual.every(c => civs.includes(c))) return false;
+      } else if (individual.length === 1) {
+        if (!civs.includes(individual[0])) return false;
+      } else if (extra || !civs.some(c => individual.includes(c))) return false;
+    }
+    if (multi && !mono && !card._isMulti) return false;
+    if (mono && !multi && !card._isMono) return false;
+  }
+  return [powerMin, powerMax, costMin, costMax].every(Number.isNaN) ||
+    (card._faces || buildCardFaces(card)).some(face => faceMatchesNumberRange(face, powerMin, powerMax, costMin, costMax));
+}
+
 // ---------- カードタイプの絞り込み（検索の詳細条件すべてで共通） ----------
 // 細かい種類（進化クリーチャー、デュエルメイト呪文など）はまとめて、名前に含まれる言葉で分ける。どれにも入らないものは「その他」。
 const CARD_TYPE_GROUPS = [['クリーチャー', /クリーチャー/], ['呪文', /呪文/], ['タマシード', /タマシード/], ['クロスギア', /クロスギア/],
@@ -522,38 +547,14 @@ function createCardTypeFilter(onChange) {
   });
   const twinLabel = document.createElement('label'); twinLabel.className = 'card-type-twinpact';
   const twin = document.createElement('input'); twin.type = 'checkbox'; twin.checked = true; twin.addEventListener('change', onChange);
-  twinLabel.append(twin, document.createTextNode('ツインパクトを含める'));
+  const twinText = document.createElement('span'); twinText.textContent = 'ツインパクトを含める';
+  twinLabel.append(twin, twinText);
   box.append(title, buttons, twinLabel);
   return {
     node: box,
     get: () => ({ cardTypes: [...buttons.querySelectorAll('[aria-pressed="true"]')].map(b => b.dataset.type), twinpact: twin.checked }),
     reset: () => { buttons.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false')); twin.checked = true; }
   };
-}
-
-function matchesCardSearchFilters(card, filters = {}) {
-  const { normalizedKeywords = [], subQueryKeywords = [], slideConditions = [], selectedCivs = [],
-    matchMode = 'or', powerMin = NaN, powerMax = NaN, costMin = NaN, costMax = NaN, cardTypes = [], twinpact = true } = filters;
-  if (!matchesCardTypeFilter(card, cardTypes, twinpact)) return false;
-  if (!matchesUnifiedSearch(card, normalizedKeywords) || !matchesUnifiedSearch(card, subQueryKeywords)) return false;
-  // 追加キーワードは枠ごとに「または」、枠内のスペース区切りは「かつ」
-  if (slideConditions.length && !slideConditions.some(cond => matchesKeywordsByType(card, cond.keywords, cond.type))) return false;
-  if (selectedCivs.length) {
-    const civs = card._civList || [], individual = selectedCivs.filter(c => !['単色', '多色'].includes(c));
-    const multi = selectedCivs.includes('多色'), mono = selectedCivs.includes('単色');
-    if (individual.length) {
-      const extra = civs.some(c => !individual.includes(c));
-      if (matchMode === 'and') {
-        if (extra || !individual.every(c => civs.includes(c))) return false;
-      } else if (individual.length === 1) {
-        if (!civs.includes(individual[0])) return false;
-      } else if (extra || !civs.some(c => individual.includes(c))) return false;
-    }
-    if (multi && !mono && !card._isMulti) return false;
-    if (mono && !multi && !card._isMono) return false;
-  }
-  return [powerMin, powerMax, costMin, costMax].every(Number.isNaN) ||
-    (card._faces || buildCardFaces(card)).some(face => faceMatchesNumberRange(face, powerMin, powerMax, costMin, costMax));
 }
 
 // 追加キーワード枠の種類ごとの判定（枠内のキーワードはすべて一致＝かつ）
