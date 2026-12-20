@@ -2495,3 +2495,24 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
 .search-clear-btn:hover::before { background: #64748b; }
 input:placeholder-shown + .search-clear-btn,
 .deck-query-label:has(input:placeholder-shown) + .search-clear-btn { display: none; }
+
+/* チャットの引用 */
+.chat-quote { display: flex; flex-direction: column; gap: 1px; width: 100%; min-width: 0; margin: 0 0 6px; padding: 4px 8px;
+  border: none; border-left: 3px solid #3f87a6; border-radius: 6px; background: rgba(15, 23, 42, .06); text-align: left; font: inherit; color: inherit; }
+button.chat-quote { cursor: pointer; }
+.chat-quote-name { font-size: .72rem; font-weight: 700; color: #3f87a6; }
+.chat-quote-text { font-size: .8rem; color: #475569; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-quote.is-removed .chat-quote-text { font-style: italic; color: #94a3b8; }
+.chat-quote-label { font-size: .7rem; color: #64748b; }
+.chat-reply-row { display: flex; align-items: center; gap: 6px; padding: 0 2px 8px; }
+.chat-reply-row .chat-quote { flex: 1; margin: 0; }
+.chat-reply-row[hidden] { display: none; }
+.chat-reply-cancel { flex: none; width: 28px; height: 28px; border: none; border-radius: 50%; background: #e2e8f0; color: #475569; font-size: 16px; line-height: 1; cursor: pointer; }
+.chat-msg { position: relative; }
+.chat-msg.is-swiping { transition: none; }
+.chat-msg:not(.is-swiping) { transition: transform .18s ease; }
+.chat-msg.is-swiping::after { content: "↩"; position: absolute; right: -40px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; background: #e2e8f0; color: #475569; font-size: 15px; }
+.chat-msg.is-ready::after { background: #3f87a6; color: #fff; }
+.chat-msg.chat-flash .chat-bubble { animation: chat-flash 1.5s ease; }
+@keyframes chat-flash { 0%, 40% { box-shadow: 0 0 0 3px rgba(63, 135, 166, .55); } 100% { box-shadow: 0 0 0 3px rgba(63, 135, 166, 0); } }
