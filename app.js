@@ -648,7 +648,6 @@ const uniqueCheckbox = document.getElementById('uniqueModeCheckbox');
   const frontImage = card.image_url || card.image || card.img || '';
     const faceIndex = matchedFaceIndex(card, [...normalizedKeywords, ...subQueryKeywords]);
     const imageUrl = faceIndex ? window.TCGCardFaces.faceImage(card, faceIndex) : frontImage;
-    const productCode = card.product_code || '26EX2 70/89';
 
     const cardName = card.name;
     let lowestPrice = null;
@@ -661,7 +660,7 @@ const uniqueCheckbox = document.getElementById('uniqueModeCheckbox');
     const currentPriceText = lowestPrice !== null ? `¥${Number(lowestPrice).toLocaleString()}` : "¥—";
     
     let displayName = card.name || 'カード名';
-    let displayCode = card.product_code || '26EX2 70/89';
+    let displayCode = card.product_code || '';
     const match = card.name ? card.name.match(/^(.*?)\((.*?)\)$/) : null;
     if (match) {
       displayName = match[1].trim();
@@ -690,7 +689,7 @@ const uniqueCheckbox = document.getElementById('uniqueModeCheckbox');
         image: frontImage,
         face: faceIndex,
         name: card.name,
-        code: productCode,
+        code: displayCode,
         price: currentPriceText,
         cardData: card
       });
@@ -938,7 +937,7 @@ function renderCards(cards, targetId, type) {
     
     // カード名とコードを綺麗に分ける処理
     let displayName = card.name || 'カード名';
-    let displayCode = card.product_code || '26EX2 70/89';
+    let displayCode = card.product_code || '';
     const match = card.name ? card.name.match(/^(.*?)\((.*?)\)$/) : null;
     if (match) {
       displayName = match[1].trim();
@@ -2270,7 +2269,7 @@ function renderCollectionCards() {
       openCardModal({
         image: imageUrl,
         name: card.name,
-        code: productCode,
+        code: displayCode,
         price: currentPriceText,
         cardData: card
       });
