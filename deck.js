@@ -203,7 +203,7 @@
     $('deck-name').value = draft.name; $('deck-sort').value = draft.sort;
     $('deck-query').value = ''; $('search-input').value = '';
     $('deck-reset-filters').click();
-    feedback(''); setPane('adopted'); setSuggestOpen(false); setNotesOpen(Boolean(C.concept(draft))); renderEditor();
+    feedback(''); setPane('adopted'); setSuggestOpen(true); setShelfOpen(true); setNotesOpen(Boolean(C.concept(draft))); renderEditor();
     // On a phone, focusing the name would open the keyboard every time; there it waits for a tap.
     if (!window.matchMedia?.('(pointer: coarse)').matches) $('deck-name').focus();
     emit('tcg:deck-opened', { deck: C.clone(draft), isNew: !deck });
