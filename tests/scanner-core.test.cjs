@@ -43,3 +43,13 @@ test('scanner: newer cards print the set without DM and the rarity in between (2
   assert.equal(S.match(i2, '26RP2 123 35/77').cards.length, 0); // digits between are not a rarity
   assert.equal(S.match(i2, '35/77').cards.length, 0);
 });
+test('scanner: D read as 0 and the boxed rarity read as a digit (23BD5 Ⓒ 57/60)', () => {
+  const i3 = S.buildIndex([{ name: 'フェアリー・Re:ライフ(DM23BD5 57/60)' }, { name: 'フェアリー・Re:ライフ(DM23BD4 57/60)' }, { name: '別(DM23BD5 7/60)' }]);
+  const want = ['フェアリー・Re:ライフ(DM23BD5 57/60)'];
+  // readings of a real phone screenshot of the card
+  for (const text of ['S18 > 238D5 [@ 57/60', '23805 [3 57/60 SU', '$15 > 23805 [3 57/60', '238D5 3 57/60 T', '15 2 23805 57/60'])
+    assert.deepEqual(names(S.match(i3, text)), want, text);
+  assert.deepEqual(names(S.match(i3, '23BD4 C 57/60')), ['フェアリー・Re:ライフ(DM23BD4 57/60)']);
+  assert.equal(S.match(i3, '57/60').cards.length, 0);
+  assert.equal(S.match(i3, '23805 123 57/60').cards.length, 0);
+});

@@ -2959,6 +2959,9 @@ const drawerResults = document.getElementById('drawer-search-results');
     });
   }
 
+
+  // スマホ：コレクションのカードを長押ししてから上下にスワイプすると1枚ずつ増減する。
+  if (collectionGridEl) setupCollectionSwipe(collectionGridEl);
    
 // ★★★★★ ほしいものリストへのドラッグ＆ドロップ ★★★★★
 
@@ -3191,3 +3194,89 @@ if (favoriteViewEl) {
     if (!isTyping(document.activeElement)) document.body.classList.remove('is-typing');
   }, 0));
 })();
+
+
+// ===== コレクション：長押ししてから上下にスワイプで枚数を増減（スマホ） =====
+// 長押しするとカードの上下に ▲＋1 / ▼−1 が出る。上で1枚増やし、下で1枚減らす。
+// すぐに指を動かした時は普通のスクロール。最後の1枚は下スワイプでは減らさない（0にするのはカード詳細から）。
+function setupCollectionSwipe(grid) {
+  const HOLD_MS = 220, MOVE_TOLERANCE = 8, TRIGGER = 44;
+  let g = null, suppressClick = false;
+  const reset = () => {
+    if (!g) return;
+    clearTimeout(g.timer);
+    if (g.el) {
+      g.el.classList.remove('is-swipe-held', 'is-swipe-up', 'is-swipe-down');
+      g.el.style.transform = '';
+      g.el.querySelector('.swipe-hint')?.remove();
+    }
+    g = null;
+  };
+  grid.addEventListener('touchstart', e => {
+    const el = e.target.closest('.card-item');
+    if (!el || e.touches.length !== 1) { reset(); return; }
+    const t = e.touches[0];
+    g = { el, name: el.dataset.cardName, x: t.clientX, y: t.clientY, held: false, dy: 0 };
+    g.timer = setTimeout(() => {
+      if (!g) return;
+      g.held = true;
+      el.classList.add('is-swipe-held');
+      const n = Number(userCollection[g.name]) || 0;
+      const hint = document.createElement('div'); hint.className = 'swipe-hint'; hint.setAttribute('aria-hidden', 'true');
+      hint.innerHTML = `<span class="swipe-up">▲ ＋1</span><span class="swipe-down${n <= 1 ? ' is-off' : ''}">${n <= 1 ? '▼ 最後の1枚' : '▼ −1'}</span>`;
+      el.append(hint);
+      navigator.vibrate?.(15);
+    }, HOLD_MS);
+  }, { passive: true });
+  grid.addEventListener('touchmove', e => {
+    if (!g) return;
+    const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+    if (!g.held) {
+      // moved before the hold: this is a scroll, leave it alone
+      if (Math.abs(dx) > MOVE_TOLERANCE || Math.abs(dy) > MOVE_TOLERANCE) reset();
+      return;
+    }
+    e.preventDefault(); // held: the finger moves the card, not the page
+    g.dy = dy;
+    const lim = TRIGGER + 16;
+    g.el.style.transform = `translateY(${Math.max(-lim, Math.min(dy, lim))}px)`;
+    g.el.classList.toggle('is-swipe-up', dy <= -TRIGGER);
+    g.el.classList.toggle('is-swipe-down', dy >= TRIGGER);
+  }, { passive: false });
+  const end = () => {
+    if (!g) return;
+    const { held, dy, name, el } = g;
+    reset();
+    if (!held) return;
+    suppressClick = true; setTimeout(() => { suppressClick = false; }, 400);
+    if (Math.abs(dy) < TRIGGER) return;
+    const n = Number(userCollection[name]) || 0;
+    const title = String(name).replace(/[(（][^()（）]*[)）]\s*$/, '').trim();
+    if (dy > 0 && n <= 1) {
+      showCollectionSwipeNote('最後の1枚はカード詳細から0にできます');
+      el.classList.add('is-swipe-denied'); setTimeout(() => el.classList.remove('is-swipe-denied'), 400);
+      return;
+    }
+    if (dy < 0 && n >= 999) return;
+    const next = dy < 0 ? n + 1 : n - 1;
+    userCollection[name] = next;
+    saveCollection();
+    const badge = el.querySelector('.card-count-badge');
+    if (badge) badge.textContent = `×${next}`;
+    showCollectionSwipeNote(`${title}：${next}枚`);
+  };
+  grid.addEventListener('touchend', end);
+  grid.addEventListener('touchcancel', reset);
+  // a hold-and-swipe must not also open the card detail
+  grid.addEventListener('click', e => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; } }, true);
+  grid.addEventListener('contextmenu', e => { if (e.target.closest('.card-item') && 'ontouchstart' in window) e.preventDefault(); });
+}
+function showCollectionSwipeNote(text) {
+  let note = document.getElementById('collection-swipe-note');
+  if (!note) {
+    note = document.createElement('div'); note.id = 'collection-swipe-note'; note.className = 'collection-swipe-note';
+    note.setAttribute('role', 'status'); document.body.append(note);
+  }
+  note.textContent = text; note.classList.add('is-shown');
+  clearTimeout(note._timer); note._timer = setTimeout(() => note.classList.remove('is-shown'), 1600);
+}

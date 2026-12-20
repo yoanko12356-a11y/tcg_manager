@@ -8,8 +8,9 @@
 
   // ---------- matching: OCR text -> card ----------
   // Letters OCR often confuses with digits are folded the same way on both sides.
-  const FOLD = { O: '0', Q: '0', I: '1', L: '1', S: '5', B: '8', Z: '2' };
-  const fold = s => s.replace(/[OQILSBZ]/g, c => FOLD[c]);
+  // D is often read as 0 on real cards ("23BD5" -> "23805").
+  const FOLD = { O: '0', Q: '0', D: '0', I: '1', L: '1', S: '5', B: '8', Z: '2' };
+  const fold = s => s.replace(/[OQDILSBZ]/g, c => FOLD[c]);
   const clean = s => String(s || '').normalize('NFKC').toUpperCase().replace(/[^A-Z0-9/]/g, '');
   function codeOf(name) {
     const m = String(name || '').match(/[(（]([^()（）]*)[)）]\s*$/);
@@ -33,14 +34,17 @@
   // it and the number. Returns the matched length (0 = no match); an exact neighbour counts a bit more.
   function setBefore(before, set) {
     const forms = [set];
-    const short = set.replace(/^DM/, '');
-    if (short !== set && short.length >= 4 && /\d/.test(short) && /[A-Z]/.test(short)) forms.push(short);
+    const short = set.replace(/^[D0]M/, ''); // the set is already folded, so DM may read 0M
+    // Short forms of 4 characters need a letter (26RP); all-digit ones (23BD5 folds to 23805) need 5.
+    if (short !== set && /\d/.test(short) && (short.length >= 5 || (short.length >= 4 && /[A-Z]/.test(short)))) forms.push(short);
     let best = 0;
     for (const form of forms) {
       const at = before.lastIndexOf(form);
       if (at < 0) continue;
       const gap = before.slice(at + form.length);
-      if (gap.length > 3 || (gap && !/[A-Z]/.test(gap))) continue;
+      // The rarity mark sits in the gap. The boxed letter (Ⓒ, Ⓤ ...) is often read as a digit ("[3" -> "3"),
+      // so a gap of 1-2 characters may be anything; 3 characters must include a letter (not "123").
+      if (gap.length > 3 || (gap.length === 3 && !/[A-Z]/.test(gap))) continue;
       best = Math.max(best, form.length * 2 + (gap ? 0 : 1));
     }
     return best;
@@ -117,12 +121,15 @@
     const zoomBtn = el('button', 'scan-zoom'); zoomBtn.id = 'scan-zoom'; zoomBtn.type = 'button'; zoomBtn.hidden = true;
     top.append(el('strong', '', 'カメラで登録'), zoomBtn, close);
     const frame = el('div', 'scan-frame'); frame.id = 'scan-frame';
-    const help = el('p', 'scan-help', 'カード右下の番号（例：26RP2 U 35/77）を枠に入れてください。ピントが合う距離で大丈夫です。読めたら自動でコレクションに1枚追加します。');
+    const help = el('p', 'scan-help', 'カード右下の番号（例：26RP2 U 35/77）を枠に入れてください。ピントが合う距離で大丈夫です。読めたら自動でコレクションに1枚追加します。枚数は上の − ／ ＋ で変えられます。');
     const status = el('p', 'scan-status'); status.id = 'scan-status';
     const result = el('div', 'scan-result'); result.id = 'scan-result';
     const log = el('div', 'scan-log'); log.id = 'scan-log';
-    const bottom = el('div', 'scan-bottom'); bottom.append(status, result, log);
-    box.append(video, frame, top, help, bottom);
+    // The card just read is shown at the top, under the title bar, where it is not hidden by the hand
+    // holding the phone; the count added on this screen can be changed there with − / ＋.
+    const head = el('div', 'scan-head'); head.append(status, result);
+    const bottom = el('div', 'scan-bottom'); bottom.append(log);
+    box.append(video, frame, top, head, help, bottom);
     document.body.append(box);
     return box;
   }
@@ -238,6 +245,7 @@
     try { saveCollection(); }
     catch (e) { if (before) map[card.name] = before; else delete map[card.name]; setStatus('保存できませんでした。' + (e.message || ''), true); return false; }
     if (delta > 0) { history.unshift({ card, at: Date.now() }); navigator.vibrate?.(30); }
+    else { const i = history.findIndex(h => h.card.name === card.name); if (i >= 0) history.splice(i, 1); }
     showAdded(card, n, delta);
     drawLog();
     return true;
@@ -248,20 +256,24 @@
     return img;
   }
   const title = card => String(card.name || '').replace(/[(（][^()（）]*[)）]\s*$/, '').trim();
+  // How many of this card were added on this screen (what − can take back).
+  const addedHere = card => history.filter(h => h.card.name === card.name).length;
   function showAdded(card, n, delta) {
     const box = $('scan-result'); box.replaceChildren(); box.dataset.choices = '';
     const text = el('div', 'scan-result-text');
     text.append(el('strong', '', title(card)), el('span', '', `${codeOf(card.name)}・コレクション ${n}枚`));
-    box.append(thumb(card), text);
-    if (delta > 0) {
-      const undo = el('button', 'scan-undo', '取り消し'); undo.type = 'button';
-      undo.addEventListener('click', () => {
-        const i = history.findIndex(h => h.card === card); if (i >= 0) history.splice(i, 1);
-        add(card, -1); setStatus(`${title(card)} の追加を取り消しました`);
-      });
-      box.append(undo);
-      setStatus(`追加しました：${title(card)}`);
-    }
+    const added = addedHere(card);
+    const step = el('div', 'scan-step'); step.setAttribute('role', 'group'); step.setAttribute('aria-label', '追加する枚数');
+    const minus = el('button', 'scan-step-btn', '−'); minus.type = 'button'; minus.disabled = added <= 0;
+    minus.setAttribute('aria-label', '1枚減らす');
+    minus.addEventListener('click', () => { if (addedHere(card) > 0 && add(card, -1)) setStatus(addedHere(card) ? `${title(card)}：${addedHere(card)}枚追加` : `${title(card)} の追加を取り消しました`); });
+    const count = el('output', 'scan-step-count', String(added));
+    const plus = el('button', 'scan-step-btn', '＋'); plus.type = 'button'; plus.disabled = n >= 999;
+    plus.setAttribute('aria-label', '1枚増やす');
+    plus.addEventListener('click', () => { if (add(card, 1)) { lastAdded = { name: card.name, at: Date.now(), cleared: false }; setStatus(`${title(card)}：${addedHere(card)}枚追加`); } });
+    step.append(minus, count, plus);
+    box.append(thumb(card), text, step);
+    if (delta > 0) setStatus(added > 1 ? `${title(card)}：${added}枚追加` : `追加しました：${title(card)}`);
   }
   function showChoices(cards) {
     const box = $('scan-result'); if (box.dataset.choices === cards.map(c => c.name).join('|')) return;
