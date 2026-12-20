@@ -37,8 +37,10 @@ test('scanner: newer cards print the set without DM and the rarity in between (2
   const i2 = S.buildIndex([{ name: '極智秘伝ローゼス・チューン(DM26RP2 35/77)' }, { name: 'スコール＝シャコル(DM25RP2 35/77)' }, { name: '別(DM26RP2 5/77)' }]);
   const want = ['極智秘伝ローゼス・チューン(DM26RP2 35/77)'];
   // readings taken from a real phone photo of the card
-  for (const text of ['26RP2 U 35/77', '-- - 26RP235/77\n', 'N\nT 26RP2D35/77 041\n', 'AT\n\n26RP235/77\n', '26RP2 UC 35/77 W'])
+  for (const text of ['26RP2 U 35/77', '-- - 26RP235/77\n', 'AT\n\n26RP235/77\n', '26RP2 UC 35/77 W'])
     assert.deepEqual(names(S.match(i2, text)), want, text);
+  // "D" glued to the number may be the rarity box, so 5/77 is offered too
+  assert.deepEqual(names(S.match(i2, 'N\nT 26RP2D35/77 041\n')).sort(), ['別(DM26RP2 5/77)', ...want].sort());
   assert.deepEqual(names(S.match(i2, '25RP2 U 35/77')), ['スコール＝シャコル(DM25RP2 35/77)']);
   assert.equal(S.match(i2, '26RP2 123 35/77').cards.length, 0); // digits between are not a rarity
   assert.equal(S.match(i2, '35/77').cards.length, 0);
@@ -113,4 +115,54 @@ test('scanner: numbers with a mark the reader cannot read (超37/超47, ㊙2/㊙
   assert.equal(S.match(i, '24EX2 U 37/47').cards.length, 2);
   // stray characters are only skipped for cards that print a mark
   assert.equal(S.match(i, '24EX2 U 37/E47').cards.length, 1);
+});
+
+test('scanner: a boxed rarity read as digits offers both numbers (RP01 VR 8/93)', () => {
+  const idx = S.buildIndex([{ name: '神出鬼没 ピットデル(DMRP01 18/93)' }, { name: 'ブロック・キング(DMRP01 8/93)' }, { name: 'ほかのカード(DMRP01 88/93)' }]);
+  const n = t => S.match(idx, t).cards.map(c => c.name).sort();
+  assert.deepEqual(n('RP01118/93'), ['ブロック・キング(DMRP01 8/93)', '神出鬼没 ピットデル(DMRP01 18/93)']);
+  assert.deepEqual(n('RPO1 318/93'), ['ブロック・キング(DMRP01 8/93)', '神出鬼没 ピットデル(DMRP01 18/93)']);
+  assert.deepEqual(n('RPO1 RJ 8/93 1'), ['ブロック・キング(DMRP01 8/93)']);
+  assert.deepEqual(n('RP01 VR 18/93'), ['神出鬼没 ピットデル(DMRP01 18/93)']);
+});
+
+test('scanner: a secret version missing from the data is read as its card (M1㊙2/M1)', () => {
+  const idx = S.buildIndex([{ name: '“轟轟轟”ブランド(DMRP06 M1/M1)' }, { name: 'ほかのカード(DMRP06 12/93)' }]);
+  const n = t => S.match(idx, t).cards.map(c => c.name);
+  assert.deepEqual(n('RP06IBM1 2/MIES'), ['“轟轟轟”ブランド(DMRP06 M1/M1)']);
+  assert.deepEqual(n('RP06 MAS M12/M1'), ['“轟轟轟”ブランド(DMRP06 M1/M1)']);
+  assert.deepEqual(n('RP06 R 12/93'), ['ほかのカード(DMRP06 12/93)']);
+  assert.deepEqual(n('RP07 M12/M1'), []);
+});
+
+test('scanner: set and number read in different frames (23RP1 U T7/T10)', () => {
+  const idx = S.buildIndex([{ name: 'シンカゲリュウ・柳生・ドラゴン(DM23RP1 T7/T10)' }, { name: 'シンカゲリュウ・柳生・ドラゴン(DM23RP1 TF7/TF10)' },
+    { name: '天災 デドダム(DM23RP2 T7/T10)' }, { name: '月光電人オボロカゲロウ(DM26RP1 T7/T10)' }]);
+  const n = texts => S.matchAcross(idx, texts).cards.map(c => c.name);
+  // readings of a real phone screenshot of the card
+  assert.equal(S.match(idx, '7X4T7/T10 K LY').cards.length, 0);
+  assert.deepEqual(n(['23RP18UB/ K LY', '7X4T7/T10 K LY']), ['シンカゲリュウ・柳生・ドラゴン(DM23RP1 T7/T10)']);
+  assert.deepEqual(n(['DENN 1 I 23RP1U RL', 'PENN L', 'PXLA1T7/T10']), ['シンカゲリュウ・柳生・ドラゴン(DM23RP1 T7/T10)']);
+  assert.deepEqual(n(['PXLA1T7/T10', '23RP18UB/ D']), ['シンカゲリュウ・柳生・ドラゴン(DM23RP1 T7/T10)']);
+  assert.deepEqual(n(['PENN L', '7X4T7/T10']), []); // no set read
+  assert.deepEqual(n(['23RP2 R 5/', 'XT7/T10']), ['天災 デドダム(DM23RP2 T7/T10)']);
+});
+
+test('scanner: secret versions from data/secrets.json (RP14 ㊙12/㊙15)', () => {
+  const cards = [{ name: 'ファビュラス一番ドリップ(DMRP14 S8/S11)' }, { name: '爆龍皇 ダイナボルト(DMRP14 KM1/KM3)' }, { name: 'ほかのカード(DMRP13 12/15)' }];
+  const list = Array(15).fill(null); list[0] = '爆龍皇 ダイナボルト(DMRP14 KM1/KM3)'; list[11] = 'ファビュラス一番ドリップ(DMRP14 S8/S11)';
+  const idx = S.buildIndex(cards, { DMRP14: { total: 15, cards: list } });
+  const n = t => S.match(idx, t).cards.map(c => c.name);
+  for (const t of ['RP14 SR ㊙12/㊙15', 'RP14 SR 812/815', 'RP14 5R B12/B15 X', 'RP14 SR 12/15'])
+    assert.deepEqual(n(t), ['ファビュラス一番ドリップ(DMRP14 S8/S11)'], t);
+  assert.deepEqual(n('RP14 SR ㊙1/㊙15'), ['爆龍皇 ダイナボルト(DMRP14 KM1/KM3)']);
+  assert.deepEqual(n('RP13 R 12/15'), ['ほかのカード(DMRP13 12/15)']);
+  assert.deepEqual(S.buildIndex(cards).get('12/15').length, 1); // without the table nothing changes
+});
+
+test('scanner: older frames alone are not paired', () => {
+  const idx = S.buildIndex([{ name: 'シンカゲリュウ・柳生・ドラゴン(DM23RP1 T7/T10)' }]);
+  assert.equal(S.matchAcross(idx, ['23RP18UB/', '7X4T7/T10', '']).cards.length, 0);
+  assert.equal(S.matchAcross(idx, ['23RP1', 'XT7/T10', 'PENN']).cards.length, 0);
+  assert.equal(S.matchAcross(idx, ['XT7/T10', 'PENN', '23RP1 U']).cards.length, 1);
 });

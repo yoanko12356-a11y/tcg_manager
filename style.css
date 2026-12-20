@@ -1675,6 +1675,13 @@ body.group-mode #group-view { display: block; }
   .search-grid-layout .card-item { min-width: 0; width: auto; padding: 5px; }
   .search-grid-layout .card-item:hover { transform: none; box-shadow: 0 2px 4px rgba(0,0,0,0.04); }
   .search-grid-layout .card-title, .search-grid-layout .card-code { font-size: .66rem; }
+
+  /* コレクションの「カードを追加」引き出し：高さを広げてカード3列 */
+  #search-drawer { height: 88vh; max-height: 88vh; padding: 16px 14px calc(76px + env(safe-area-inset-bottom)); }
+  #drawer-search-results { max-height: none; min-height: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 8px; align-content: start; }
+  #drawer-search-results .card-item { min-width: 0; width: auto; padding: 5px; }
+  #drawer-search-results .card-item:hover { transform: none; box-shadow: 0 2px 4px rgba(0,0,0,0.04); }
+  #drawer-search-results .card-title, #drawer-search-results .card-code { font-size: .66rem; }
 }
 
 /* ===== ホーム（ローカルデータのまとめ） ===== */
@@ -1908,8 +1915,8 @@ body.prices-off .card-price-info { display: none; }
 @media (max-width: 768px) {
   .civ-filter-bar { padding: 12px 14px; }
   .civ-filter-buttons { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; width: 100%; }
-  .civ-filter-buttons .civ-btn { width: auto; height: 40px; padding: 5px; border-radius: 6px; }
-  .civ-filter-buttons > :not(.civ-btn) { grid-column: 1 / -1; margin-left: 0; }
+  .civ-filter-buttons :is(.civ-btn, .drawer-civ-btn) { width: auto; height: 40px; padding: 5px; border-radius: 6px; }
+  .civ-filter-buttons > :not(.civ-btn, .drawer-civ-btn) { grid-column: 1 / -1; margin-left: 0; }
 }
 
 /* ===== グループチャット ===== */
