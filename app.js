@@ -173,13 +173,16 @@ function normalizeQuery(str) {
   if (!str) return "";
   if (Array.isArray(str)) str = str.flat(Infinity).join(' ');
   str = String(str);
-  return str.toLowerCase()
+  return str
+    // 0. 全角の英数字・記号（ｒｐ０６／ｍ１ など）を半角にそろえる
+    .replace(/[\uff01-\uff5e]/g, match => String.fromCharCode(match.charCodeAt(0) - 0xFEE0))
+    .toLowerCase()
     // 1. カタカナをひらがなに統一
     .replace(/[\u30a1-\u30f6]/g, match => String.fromCharCode(match.charCodeAt(0) - 0x60))
     // 2. 全角数字（０〜９）を半角数字（0〜9）に変換する！
     .replace(/[０-９]/g, match => String.fromCharCode(match.charCodeAt(0) - 0xFEE0))
     // 3. 「」『』、中黒やスペース、記号をごっそり削る
-    .replace(/[「」『』・＝\s\-_・ー“”"＂]/g, "")
+    .replace(/[「」『』・＝=\s\-_・ー“”"＂]/g, "")
     .trim();
 }
 
@@ -1757,18 +1760,9 @@ function renderFavoriteCards() {
   let displayCards = allCards.filter(card => favoriteCardNames.includes(card.name));
 
   const searchInput = document.getElementById("favorite-search-input");
-  const keyword = searchInput ? normalizeQuery(searchInput.value) : "";
-
-  if (keyword) {
-    displayCards = displayCards.filter(card => {
-      if (isCodeNumberKeyword(keyword)) return cardNumberMatches(card, keyword);
-      const nameNorm = normalizeQuery(card.name || "");
-      const codeNorm = normalizeQuery(card.product_code || "");
-      const raceNorm = normalizeQuery(card.race || "");
-      const textNorm = normalizeQuery(card.text || "");
-      return nameNorm.includes(keyword) || codeNorm.includes(keyword) || raceNorm.includes(keyword) || textNorm.includes(keyword);
-    });
-  }
+  // カードを探す画面と同じ判定（スペース区切りの言葉ごとに名前・型番・種族・テキストのどれかに当たればOK）
+  const keywords = searchInput ? searchInput.value.trim().split(/\s+/).map(normalizeQuery).filter(Boolean) : [];
+  if (keywords.length) displayCards = displayCards.filter(card => matchesUnifiedSearch(card, keywords));
 
   const selectedCivs = Array.from(document.querySelectorAll('#favorite-view .civ-btn.active')).map(b => b.dataset.civ);
   if (selectedCivs.length > 0) {
@@ -2182,18 +2176,9 @@ function renderCollectionCards() {
 
   // 2. コレクション専用の検索キーワード適用
   const searchInput = document.getElementById("collection-search-input");
-  const keyword = searchInput ? normalizeQuery(searchInput.value) : "";
-
-  if (keyword) {
-    displayCards = displayCards.filter(card => {
-      if (isCodeNumberKeyword(keyword)) return cardNumberMatches(card, keyword);
-      const nameNorm = normalizeQuery(card.name || "");
-      const codeNorm = normalizeQuery(card.product_code || "");
-      const raceNorm = normalizeQuery(card.race || "");
-      const textNorm = normalizeQuery(card.text || "");
-      return nameNorm.includes(keyword) || codeNorm.includes(keyword) || raceNorm.includes(keyword) || textNorm.includes(keyword);
-    });
-  }
+  // カードを探す画面と同じ判定（スペース区切りの言葉ごとに名前・型番・種族・テキストのどれかに当たればOK）
+  const keywords = searchInput ? searchInput.value.trim().split(/\s+/).map(normalizeQuery).filter(Boolean) : [];
+  if (keywords.length) displayCards = displayCards.filter(card => matchesUnifiedSearch(card, keywords));
 
   // 3. 検索画面と共通の文明フィルターが選ばれていれば連動させる
   const selectedCivs = Array.from(document.querySelectorAll('#collection-view .civ-btn.active')).map(b => b.dataset.civ);
@@ -2606,71 +2591,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const matchMode = document.getElementById('drawer-civMatchMode') ? document.getElementById('drawer-civMatchMode').value : 'or';
 
     const filtered = allCards.filter(card => {
-      const nameNorm = card._nameNorm;
-      const codeNorm = card._codeNorm;
-      const raceNorm = card._raceNorm;
-      const textNorm = card._textNorm;
-      const rubyNorm = card._rubyNorm;
-
-      // ★★★★★ メインのフリーワード検索 ★★★★★
-      //
-      // 検索欄が1つの場合、
-      // 複数ワードは「同じ能力」の中に
-      // 全部入っている場合だけヒットさせる。
-      //
-      // 例：
-      //
-      // 「バトルゾーン タップする」
-      //
-      // 能力①
-      // バトルゾーンに出してもよい
-      //
-      // 能力②
-      // バトルゾーンにある相手のクリーチャーをすべてタップする
-      //
-      // → 能力②があるのでヒット。
-
-
-      let matchesMain = true;
-
-      // 番号だけの検索語（6/76）は型番の番号の頭から一致するものだけ
-      const numberKeywords = normalizedKeywords.filter(isCodeNumberKeyword);
-      if (!numberKeywords.every(keyword => cardNumberMatches(card, keyword))) return false;
-      const wordKeywords = normalizedKeywords.filter(keyword => !isCodeNumberKeyword(keyword));
-
-      if (wordKeywords.length > 0) {
-        const normalizedKeywords = wordKeywords;
-
-        // まず、同じ能力の中に
-        // 全ワードがあるか確認
-        const matchesSameAbility =
-          matchesFreeWordInSameAbility(card, normalizedKeywords);
-
-        if (matchesSameAbility) {
-
-          matchesMain = true;
-
-        } else if (normalizedKeywords.length === 1) {
-
-          // 1ワードだけの場合は、
-          // 今まで通りカード名・型番・種族・ルビも検索対象にする
-
-          const keyword = normalizedKeywords[0];
-
-          matchesMain =
-            nameNorm.includes(keyword) ||
-            codeNorm.includes(keyword) ||
-            raceNorm.includes(keyword) ||
-            rubyNorm.includes(keyword);
-
-        } else {
-
-          // 複数ワードなのに同じ能力に存在しない
-          // → 不一致
-          matchesMain = false;
-        }
-      }
-      if (!matchesMain) return false;
+      // カードを探す画面と同じ判定（言葉ごとに名前・型番・種族・テキストのどれかに当たればOK）
+      if (!matchesUnifiedSearch(card, normalizedKeywords)) return false;
 
       // 2. 文明フィルターの判定
       if (drawerSelectedCivs.length > 0) {
