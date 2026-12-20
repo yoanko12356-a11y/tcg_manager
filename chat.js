@@ -238,6 +238,12 @@
   function withoutCardLinks(body) {
     return String(body || '').replace(/https?:\/\/\S*[?&](?:deck=[A-HJ-NP-Z2-9]{10}|trade=[0-9a-f-]{36})\S*/g, '').trim();
   }
+  // Build suggestions posted by deck-share.js carry ?deck=CODE&suggest=ID. Each member can hide them per chat.
+  const isSuggestion = body => /[?&]deck=[A-HJ-NP-Z2-9]{10}&suggest=\d+/.test(String(body || ''));
+  function hidesSuggestions(gid) {
+    const g = window.TCGGroups && window.TCGGroups.state().groups.find(x => x.id === gid), mine = g && g.members.find(m => m.user_id === me);
+    return Boolean(mine && mine.suggest_in_chat === false);
+  }
   function messageNode(msg, pending) {
     const mine = msg.sender_id === me;
     const row = el('div', 'chat-msg ' + (mine ? 'chat-mine' : 'chat-theirs'));
@@ -254,7 +260,7 @@
       if (shownText) bubble.append(el('p', 'chat-text', shownText));
       // A shared deck link (?deck=CODE) shows as a deck card that opens the deck.
       const deckCode = msg.body && (String(msg.body).match(/[?&]deck=([A-HJ-NP-Z2-9]{10})\b/) || [])[1];
-      if (deckCode && window.TCGDeckShare) bubble.append(window.TCGDeckShare.chatPreview(deckCode));
+      if (deckCode && window.TCGDeckShare) bubble.append(window.TCGDeckShare.chatPreview(deckCode, isSuggestion(msg.body)));
       // A hand-over link (?trade=ID) shows its state to the two people in it (friends.js).
       const tradeId = msg.body && (String(msg.body).match(/[?&]trade=([0-9a-f-]{36})\b/) || [])[1];
       if (tradeId && window.TCGFriends) bubble.append(window.TCGFriends.chatPreview(tradeId));
@@ -318,7 +324,7 @@
     // messages
     list.replaceChildren();
     if (chat.hasMore) list.append(btn(chat.loadingOlder ? '読み込み中…' : '以前のメッセージを表示', 'chat-older', loadOlder));
-    const msgs = sorted(), pend = outbox.filter(o => o.gid === chat.gid && o.owner === me);
+    const hide = hidesSuggestions(chat.gid), msgs = sorted().filter(m => !hide || !isSuggestion(m.body)), pend = outbox.filter(o => o.gid === chat.gid && o.owner === me);
     if (!msgs.length && !pend.length) list.append(el('p', 'chat-empty', chat.loading ? '読み込み中…' : chat.loaded ? 'まだメッセージがありません。最初のメッセージを送ってみましょう。' : ''));
     let day = '';
     for (const m of msgs) {
@@ -529,7 +535,7 @@
 
   // ---------- newest message per group (home screen previews) ----------
   function noteLatest(msg, quiet) {
-    if (!msg || !msg.group_id) return;
+    if (!msg || !msg.group_id || (isSuggestion(msg.body) && hidesSuggestions(msg.group_id))) return;
     const cur = latest[msg.group_id], id = Number(msg.id);
     if (cur && (cur.id > id || (cur.id === id && cur.deleted_at && !msg.deleted_at))) return;
     latest[msg.group_id] = { id, sender_id: msg.sender_id, body: msg.body || '', cards: Array.isArray(msg.cards) ? msg.cards.length : 0,
@@ -541,7 +547,8 @@
     if (!me || !groups.length) return;
     try {
       const c = await client();
-      const rows = await Promise.all(groups.map(g => c.from('group_messages').select(COLS).eq('group_id', g.id)
+      const rows = await Promise.all(groups.map(g => (hidesSuggestions(g.id)
+        ? c.from('group_messages').select(COLS).eq('group_id', g.id).not('body', 'like', '%&suggest=%') : c.from('group_messages').select(COLS).eq('group_id', g.id))
         .order('id', { ascending: false }).limit(1).then(r => (r.error ? null : (r.data || [])[0]))));
       latest = {};
       rows.forEach(m => { if (m) noteLatest(m, true); });
@@ -582,7 +589,7 @@
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'group_messages' }, p => {
         const m = p.new;
         noteLatest(m, true);
-        if (!m || m.sender_id === me) { document.dispatchEvent(new CustomEvent('tcg:unread')); return; }
+        if (!m || m.sender_id === me || (isSuggestion(m.body) && hidesSuggestions(m.group_id))) { document.dispatchEvent(new CustomEvent('tcg:unread')); return; }
         if (chat && chat.gid === m.group_id && chat.root && chat.root.isConnected && nearBottom() && document.visibilityState !== 'hidden') { document.dispatchEvent(new CustomEvent('tcg:unread')); return; }
         unread[m.group_id] = (unread[m.group_id] || 0) + 1; emitUnread();
       })
@@ -649,7 +656,7 @@
 
   window.TCGCardPicker = { open: openPicker, info: cardInfo };
   window.TCGChat = {
-    mount, close, quote, refreshBadge: emitUnread,
+    mount, close, quote, refreshBadge: emitUnread, refreshUnread,
     unreadFor: gid => unread[gid] || 0,
     latestFor: gid => latest[gid] || null,
     onUnread: fn => { unreadListeners.push(fn); }

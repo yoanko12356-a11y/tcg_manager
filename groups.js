@@ -86,6 +86,7 @@
       const client = await sb();
       // Newest columns first; each fallback is for a database where a later supabase/*.sql is not run yet.
       const selects = [
+        'id,name,invite_code,owner_id,created_at,icon_url,kind,trade_enabled,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at,trade_send,trade_accept,collection_visible,wanted_visible,suggest_in_chat)',
         'id,name,invite_code,owner_id,created_at,icon_url,kind,trade_enabled,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at,trade_send,trade_accept,collection_visible,wanted_visible)',
         'id,name,invite_code,owner_id,created_at,icon_url,kind,trade_enabled,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at,trade_send,trade_accept,collection_visible)',
         'id,name,invite_code,owner_id,created_at,icon_url,group_members(user_id,display_name,avatar_url,role,permissions,joined_at,left_at)',
@@ -94,7 +95,7 @@
       let data = null, error = null;
       for (const cols of selects) {
         ({ data, error } = await client.from('groups').select(cols).order('created_at', { ascending: false }));
-        if (!error || !/icon_url|kind|trade_|collection_visible|wanted_visible|42703|PGRST204/.test(String(error.message) + error.code)) break;
+        if (!error || !/icon_url|kind|trade_|collection_visible|wanted_visible|suggest_in_chat|42703|PGRST204/.test(String(error.message) + error.code)) break;
       }
       if (error) throw error;
       groups = (data || []).map(g => ({ ...g, members: (g.group_members || []).sort((a, b) => (a.role === 'owner' ? -1 : b.role === 'owner' ? 1 : String(a.joined_at).localeCompare(String(b.joined_at)))) }));
@@ -182,6 +183,21 @@
     return wrap;
   }
 
+  // What I see in this chat. Until supabase/013_suggest_in_chat.sql is run the column is missing and nothing is shown.
+  function chatSettings(g) {
+    const mine = g.members.find(m => m.user_id === me() && !m.left_at);
+    if (!mine || !('suggest_in_chat' in mine)) return null;
+    const box = el('div', 'group-section'), lab = el('label', 'trade-switch'), c = el('input'), text = el('span'), msg = el('p', 'group-error');
+    c.type = 'checkbox'; c.checked = mine.suggest_in_chat; msg.setAttribute('role', 'status');
+    text.append(el('strong', '', '構築提案をチャットに表示'), el('small', '', 'オフにすると、あなたの画面にだけ出なくなります。提案はデッキの画面で見られます。'));
+    c.addEventListener('change', async () => {
+      c.disabled = true; msg.textContent = '';
+      try { await rpc('set_my_suggest_in_chat', { gid: g.id, show: c.checked }); await load(); window.TCGChat?.refreshUnread(); }
+      catch (e) { c.checked = !c.checked; msg.textContent = friendly(e); }
+      c.disabled = false;
+    });
+    lab.append(c, text); box.append(el('h3', '', 'チャットの表示'), lab, msg); return box;
+  }
   function detail(g) {
     const wrap = el('section', 'group-page');
     const head = el('div', 'group-head');
@@ -225,6 +241,7 @@
     wrap.classList.toggle('is-menu-open', menuOpen);
     document.body.classList.toggle('group-menu-open', menuOpen);
 
+    const shown = chatSettings(g); if (shown) side.append(shown);
     if (window.TCGFriends?.available()) side.append(window.TCGFriends.settings(g, isOwner(g) && g.kind !== 'dm'));
     if (g.kind === 'dm') { side.append(window.TCGFriends.friendMenu(g)); return wrap; }
 
@@ -493,5 +510,5 @@
   }
   window.TCGGroups = { icon: groupIcon, avatar, dialog, field, submitRow, confirmAction, copy,
     showFriends: () => { if (typeof switchView === 'function') switchView('group'); currentId = null; tab = 'friends'; render(); },
-    reload: load, render, open: openGroup, state: () => ({ user, authKnown, loading, loadError, groups }), create: () => { if (typeof switchView === 'function') switchView('group'); if (user) openCreate(); } };
+    reload: load, render, open: openGroup, state: () => ({ user, authKnown, loading, loadError, groups, currentId }), create: () => { if (typeof switchView === 'function') switchView('group'); if (user) openCreate(); } };
 })();

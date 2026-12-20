@@ -786,6 +786,18 @@
   }
 
   // ---------- suggesting ----------
+  const TELL_KEY = 'tcg_suggest_tell_chat_v1';
+  const cardsText = list => list.slice(0, 4).map(c => `「${C().title(c)}」×${c.count}`).join('、') + (list.length > 4 ? ` ほか${list.length - 4}種` : '');
+  // The suggestion itself is already saved, so a failure here is only reported.
+  async function tellChat(gid, row, id, outs, ins, why) {
+    const lines = ['構築提案したよ'];
+    if (outs.length) lines.push('抜く：' + cardsText(outs));
+    if (ins.length) lines.push('入れる：' + cardsText(ins));
+    if (why.trim()) lines.push('理由：' + why.trim());
+    lines.push(`${location.origin + location.pathname}?deck=${row.code}&suggest=${id}`);
+    try { await rpc('send_message', { gid, cid: crypto.randomUUID(), msg: lines.join('\n'), attached: [] }); }
+    catch (e) { window.alert('提案は届きましたが、チャットには出せませんでした。'); }
+  }
   function openSuggest(row) {
     const { d, body, msg } = dialog('deck-suggest-dialog', '構築提案');
     const data = row.data || {}, snaps = data.cardSnapshots || {};
@@ -827,11 +839,22 @@
     body.append(inGrid, pick);
     const reason = el('textarea', 'suggest-why'); reason.maxLength = 500; reason.rows = 3; reason.placeholder = '提案の理由（例：序盤の動きを安定させたい）';
     body.append(el('h4', '', '理由'), reason);
+    // Also tell the group's chat (the one that is open, else the first group we share the deck in).
+    const joined = (row.my_group_ids || []).map(id => myGroups().find(g => g.id === id)).filter(Boolean);
+    const openId = window.TCGGroups?.state().currentId, target = joined.find(g => g.id === openId) || joined[0] || null;
+    const tellBox = el('label', 'trade-switch'), tell = el('input'); tell.type = 'checkbox';
+    try { tell.checked = localStorage.getItem(TELL_KEY) !== '0'; } catch (e) { tell.checked = true; }
+    if (target) {
+      const t = el('span'); t.append(el('strong', '', `「${target.name}」のチャットにも出す`), el('small', '', 'チャットの人にも、提案の内容と理由が見えます。'));
+      tellBox.append(tell, t); body.append(tellBox);
+      tell.addEventListener('change', () => { try { localStorage.setItem(TELL_KEY, tell.checked ? '1' : '0'); } catch (e) { /* not remembered */ } });
+    }
     const send = btn('提案を送る', 'share-primary', async () => {
       send.disabled = true; msg('送っています…');
       try {
         const pack = m => [...m.values()].map(v => (v.info ? { key: v.info.key, count: v.count, name: v.info.name, code: v.info.code, image: v.info.image } : v));
-        await rpc('suggest_cards', { deck_code: row.code, out_cards: pack(outs), in_cards: pack(ins), why: reason.value, my_name: myName(namesFor(row)) });
+        const id = await rpc('suggest_cards', { deck_code: row.code, out_cards: pack(outs), in_cards: pack(ins), why: reason.value, my_name: myName(namesFor(row)) });
+        if (target && tell.checked) await tellChat(target.id, row, id, pack(outs), pack(ins), reason.value);
         d.close(); const mineBox = document.querySelector('#deck-share-view .deck-view-mine'); if (mineBox) drawMySuggestions(row, mineBox);
       } catch (e) { msg(friendly(e), true); send.disabled = false; }
     });
@@ -841,8 +864,8 @@
   }
 
   // ---------- chat card ----------
-  function chatPreview(code) {
-    const b = btn('', 'chat-deck', () => openView(code), '共有されたデッキを開く');
+  function chatPreview(code, suggestion) {
+    const b = btn('', 'chat-deck', () => openView(code), suggestion ? '構築提案のデッキを開く' : '共有されたデッキを開く');
     const img = el('img'); img.alt = ''; const text = el('span', 'chat-deck-text');
     text.append(el('strong', '', 'デッキ'), el('small', '', '読み込み中…'));
     b.append(img, text);
@@ -850,7 +873,7 @@
     if (!p) { p = rpc('get_shared_deck', { deck_code: code }); previews.set(code, p); p.catch(() => previews.delete(code)); }
     p.then(row => {
       if (row.cover_image) img.src = row.cover_image; else img.remove();
-      text.replaceChildren(el('strong', '', row.name), el('small', '', `${row.owner_name || '名前なし'}さん・${countText(row)}`));
+      text.replaceChildren(el('strong', '', row.name), el('small', '', suggestion ? 'タップでデッキを開く' : `${row.owner_name || '名前なし'}さん・${countText(row)}`));
     }, () => { img.remove(); text.replaceChildren(el('strong', '', 'デッキ'), el('small', '', '見られないデッキです')); });
     return b;
   }
