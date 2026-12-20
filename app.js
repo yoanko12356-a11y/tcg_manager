@@ -519,11 +519,11 @@ function cardTypeGroups(card) {
   }
   return card._typeGroups;
 }
-// ツインパクト：1枚の表に2つ（以上）の面があるカード。名前が「A / B」になる。裏面のあるカード（サイキックなど）は別。
+// ツインパクト：1枚の表に2つ（以上）の面があるカード。名前が「A / B」になる。超次元カード（サイキック、ドラグハート、ディメンジョンなど）や禁断・零龍のように裏面のあるカードは別。
 function isTwinpactCard(card) {
   if (card._twinpact === undefined) {
     const types = cardTypeList(card), name = String(card.name || '').split(/[(（]/)[0];
-    card._twinpact = types.length > 1 && name.includes('/') && !types.some(t => /サイキック|ドラグハート|禁断|零龍/.test(t));
+    card._twinpact = types.length > 1 && name.includes('/') && !types.some(t => /サイキック|ドラグハート|禁断|零龍|ディメンジョン/.test(t)); // 超次元など裏面のあるカードはツインパクトではない
   }
   return card._twinpact;
 }
