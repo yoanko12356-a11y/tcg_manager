@@ -2432,7 +2432,9 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
 .friend-collection-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 12px 8px; }
 .friend-collection-item { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; }
 .friend-collection-item .trade-card { width: 100%; }
-.friend-collection-item .share-primary { padding: 5px 8px; font-size: .74rem; white-space: nowrap; }
+.friend-collection-item .share-primary, .friend-collection-item .share-secondary { padding: 5px 8px; font-size: .74rem; white-space: nowrap; }
+.friend-collection-held { font-size: .68rem; color: #64748b; }
+.friend-collection-held.is-held { color: #15803d; font-weight: 700; }
 .chat-trade:disabled { cursor: default; opacity: .8; }
 
 /* Collection: hold a card, then swipe down to take one away (phones) */
