@@ -49,7 +49,7 @@
   // Newer cards print the set without "DM" and with the rarity in between ("26RP2 U 35/77" for
   // DM26RP2 35/77), so the set may be the short form and up to 3 rarity characters may sit between
   // it and the number. Returns the matched length (0 = no match); an exact neighbour counts a bit more.
-  function setBefore(before, set, sub) {
+  function setBefore(before, set, sub, out) {
     const forms = [set];
     const short = set.replace(/^[D0]M/, ''); // the set is already folded, so DM may read 0M
     if (sub) forms.push(set + sub, short + sub); // the deck letter, when it was read, wins over the bare set
@@ -63,7 +63,8 @@
       // The rarity mark sits in the gap. The boxed letter (Ⓒ, Ⓤ ...) is often read as a digit ("[3" -> "3"),
       // so a gap of 1-2 characters may be anything; 3 characters must include a letter (not "123").
       if (gap.length > 3 || (gap.length === 3 && !/[A-Z]/.test(gap))) continue;
-      best = Math.max(best, form.length * 2 + (gap ? 0 : 1));
+      const score = form.length * 2 + (gap ? 0 : 1);
+      if (score > best) { best = score; if (out) out.gap = gap; }
     }
     return best;
   }
@@ -90,8 +91,8 @@
             if (!hits) continue;
             const before = line.slice(0, i - a);
             for (const h of hits) {
-              const len = setBefore(before, h.set, h.sub);
-              if (len && (!found.has(h.card.name) || found.get(h.card.name).len < len + num.length)) found.set(h.card.name, { card: h.card, len: len + num.length });
+              const out = {}, len = setBefore(before, h.set, h.sub, out);
+              if (len && (!found.has(h.card.name) || found.get(h.card.name).len < len + num.length)) found.set(h.card.name, { card: h.card, len: len + num.length, set: h.set, num, gap: out.gap || '' });
             }
           }
         }
@@ -118,8 +119,49 @@
         }
       }
     }
-    if (!found.size) return { cards: [] };
+    if (!found.size) return secretVariant(index, lines);
     // Prefer the longest code that fits (e.g. "...112/77" over "...12/77" read inside it).
+    const best = Math.max(...[...found.values()].map(f => f.len));
+    const top = [...found.values()].filter(f => f.len === best);
+    // A boxed rarity read as digits ("RP01 VR 8/93" -> "RP01118/93") makes the longer number doubtful:
+    // when only digits sit between the set and the number and the last of them is glued to it (no space,
+    // unlike "23805 [3 57/60"), a shorter number of the same set read in the same place is offered too,
+    // and the card is picked by tap.
+    const spaced = fold(String(text || '').normalize('NFKC').toUpperCase().replace(/[^A-Z0-9/\s]/g, ''));
+    if (top.length === 1 && /^\d+$/.test(top[0].gap) && spaced.includes(top[0].gap.slice(-1) + top[0].num)) {
+      const t = top[0], [left, right] = t.num.split('/');
+      for (const f of found.values()) {
+        if (f === t || f.set !== t.set || !f.num) continue;
+        const [l2, r2] = f.num.split('/');
+        if (r2 === right && l2.length < left.length && left.endsWith(l2) && /^\d+$/.test(f.gap) && f.gap === t.gap + left.slice(0, left.length - l2.length)) top.push(f);
+      }
+    }
+    return { cards: top.map(f => f.card) };
+  }
+  // Secret versions such as "M1㊙2/M1" are not in the official data, which lists only "M1/M1".
+  // When nothing else fits, a lettered number followed by 1-3 stray characters before "/" is read as
+  // that card ("RP06 M12/M1" -> DMRP06 M1/M1).
+  function secretVariant(index, lines) {
+    const found = new Map();
+    for (const line of lines) {
+      for (let i = line.indexOf('/'); i >= 0; i = line.indexOf('/', i + 1)) {
+        for (let k = 1; k <= 3; k++) {
+          for (let a = 2; a <= 4 && i - k - a >= 0; a++) {
+            const left = line.slice(i - k - a, i - k);
+            if (!/^[A-Z]+\d+$/.test(left)) continue;
+            for (let b = 2; b <= 4 && i + b < line.length; b++) {
+              const hits = index.get(left + '/' + line.slice(i + 1, i + b + 1));
+              if (!hits) continue;
+              for (const h of hits) {
+                const len = setBefore(line.slice(0, i - k - a), h.set, h.sub);
+                if (len && (!found.has(h.card.name) || found.get(h.card.name).len < len)) found.set(h.card.name, { card: h.card, len });
+              }
+            }
+          }
+        }
+      }
+    }
+    if (!found.size) return { cards: [] };
     const best = Math.max(...[...found.values()].map(f => f.len));
     return { cards: [...found.values()].filter(f => f.len === best).map(f => f.card) };
   }
@@ -411,6 +453,9 @@
           await worker.setParameters({ tessedit_pageseg_mode: p.psm });
           const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
           const read = handle(data.text);
+          // A reading that found something is tried again the same way: some cards are read by one of
+          // the passes only, and a card is added once it is read in 2 of 3 frames.
+          if (read) pass--;
           learn(read, data, canvas);
         }
       } catch (e) { /* skip this frame */ }
