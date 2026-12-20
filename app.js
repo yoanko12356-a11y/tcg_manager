@@ -1771,31 +1771,8 @@ function renderFavoriteCards() {
 
   const selectedCivs = Array.from(document.querySelectorAll('#favorite-view .civ-btn.active')).map(b => b.dataset.civ);
   if (selectedCivs.length > 0) {
-    displayCards = displayCards.filter(card => {
-      // civilizations は面ごとの入れ子配列なので、読込時に平らにした _civList を使う
-      const civs = card._civList || [];
-
-      const isMulti = civs.length > 1;
-      const isMono = !isMulti && civs.length === 1;
-      const civButtons = selectedCivs.filter(c => !['単色', '多色'].includes(c));
-      const hasMultiSelected = selectedCivs.includes('多色');
-      const hasMonoSelected = selectedCivs.includes('単色');
-
-      let matchesCiv = true;
-      if (civButtons.length === 0) {
-        if (hasMultiSelected && !hasMonoSelected && !isMulti) matchesCiv = false;
-        if (hasMonoSelected && !hasMultiSelected && !isMono) matchesCiv = false;
-      } else {
-        const hasMatchedCiv = civs.some(c => civButtons.includes(c));
-        const hasExtraCivs = civs.some(c => !civButtons.includes(c));
-        if (civButtons.length === 1) {
-          if (!civs.includes(civButtons[0])) matchesCiv = false;
-        } else {
-          if (!hasMatchedCiv || hasExtraCivs) matchesCiv = false;
-        }
-      }
-      return matchesCiv;
-    });
+    // 検索画面と同じ判定（文明ボタンと単色・多色をいっしょに押したときも両方で絞り込む）
+    displayCards = displayCards.filter(card => matchesCardSearchFilters(card, { selectedCivs }));
   }
 
   const sortSelect = document.getElementById('favorite-sort-select');
@@ -2196,31 +2173,8 @@ function renderCollectionCards() {
   // 3. 検索画面と共通の文明フィルターが選ばれていれば連動させる
   const selectedCivs = Array.from(document.querySelectorAll('#collection-view .civ-btn.active')).map(b => b.dataset.civ);
   if (selectedCivs.length > 0) {
-    displayCards = displayCards.filter(card => {
-      // civilizations は面ごとの入れ子配列なので、読込時に平らにした _civList を使う
-      const civs = card._civList || [];
-
-      const isMulti = civs.length > 1;
-      const isMono = !isMulti && civs.length === 1;
-      const civButtons = selectedCivs.filter(c => !['単色', '多色'].includes(c));
-      const hasMultiSelected = selectedCivs.includes('多色');
-      const hasMonoSelected = selectedCivs.includes('単色');
-
-      let matchesCiv = true;
-      if (civButtons.length === 0) {
-        if (hasMultiSelected && !hasMonoSelected && !isMulti) matchesCiv = false;
-        if (hasMonoSelected && !hasMultiSelected && !isMono) matchesCiv = false;
-      } else {
-        const hasMatchedCiv = civs.some(c => civButtons.includes(c));
-        const hasExtraCivs = civs.some(c => !civButtons.includes(c));
-        if (civButtons.length === 1) {
-          if (!civs.includes(civButtons[0])) matchesCiv = false;
-        } else {
-          if (!hasMatchedCiv || hasExtraCivs) matchesCiv = false;
-        }
-      }
-      return matchesCiv;
-    });
+    // 検索画面と同じ判定（文明ボタンと単色・多色をいっしょに押したときも両方で絞り込む）
+    displayCards = displayCards.filter(card => matchesCardSearchFilters(card, { selectedCivs }));
   }
 
   // 4. 並べ替え（ソート）処理
