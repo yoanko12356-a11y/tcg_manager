@@ -6,7 +6,7 @@
   const $ = id => document.getElementById(id);
   let decks = [], draft = null, savedSignature = null, loadedVersion = null, selected = null;
   let catalog = new Map(), queryTimer, storageError = '', activeDrag = null;
-  const CARD_BACK = 'images/card-back.svg'; // own design; replace the file to change it
+  const CARD_BACK = 'images/card-back.jpg'; // カードの裏面（デッキ一覧で主役が3枚に足りないときの後ろ）
   const DRAG_TYPE = 'application/x-tcg-deck-transfer';
   const civilizationIcons = [['光','light'],['水','water'],['火','fire'],['自然','nature'],['闇','dark'],['ゼロ','zero'],['多色','multi'],['単色','monochrome']];
   function el(tag, cls, text) {
