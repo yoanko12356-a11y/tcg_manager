@@ -83,7 +83,19 @@
     UI()?.renderList?.();
     const cur = UI()?.current();
     if (cur) { drawBar(cur); drawPanel(); }
-    fixNames();
+    fixNames(); sendMissingNotes();
+  }
+  // A concept or reasons saved before supabase/009 was run never reached the server: send them once.
+  const resent = new Set();
+  async function sendMissingNotes() {
+    let decks = []; try { decks = C().read(localStorage); } catch (e) { return; }
+    for (const [localId, row] of [...shares]) {
+      const deck = decks.find(x => x.id === localId), data = row.data || {}, cur = UI()?.current();
+      if (!deck || row.role !== 'owner' || resent.has(row.id) || (cur && cur.id === localId)) continue;
+      const lost = (typeof data.concept !== 'string' && C().concept(deck).trim()) || (!data.heroNotes && Object.values(deck.heroNotes || {}).some(v => v.trim()));
+      if (!lost || (readBase()[localId] ?? row.version) !== row.version) continue;
+      resent.add(row.id); await push(deck, row.version);
+    }
   }
   // Decks shared before this version carry my Google name: replace it once my group names are known.
   const fixed = new Set();
@@ -695,6 +707,7 @@
       card.append(btn('閉じる', 'share-secondary', closeView));
       box.append(card); return;
     }
+    previews.set(code, Promise.resolve(row)); // the card in the chat follows what was just loaded
     drawView(row);
   }
   // 「40枚＋超次元8枚」. Old rows and lists without the deck itself fall back to the stored total.
@@ -723,19 +736,21 @@
     const grid = el('div', 'deck-view-grid');
     const deck = deckOf(row), zones = C().zones(deck), heroes = C().heroes(deck).filter(k => deck.cardSnapshots[k]);
     const about = el('section', 'deck-view-about');
-    if (C().concept(deck).trim()) about.append(el('h3', '', 'コンセプト'), el('p', 'deck-view-concept', C().concept(deck)));
-    const withNotes = heroes.filter(k => C().heroNote(deck, k).trim());
-    if (withNotes.length) {
-      about.append(el('h3', '', '主役カードの採用理由'));
-      withNotes.forEach(k => {
-        const snap = deck.cardSnapshots[k], line = el('div', 'deck-view-note');
-        const open = btn('', 'deck-view-card', () => showCard(k, snap), `${C().title(snap)}の詳細`);
-        const img = el('img'); img.alt = ''; if (snap.image_url) img.src = snap.image_url; open.append(img);
-        const text = el('div'); text.append(el('strong', '', C().title(snap)), el('p', '', C().heroNote(deck, k)));
-        line.append(open, text); about.append(line);
-      });
-    }
-    about.hidden = !about.childElementCount;
+    // Always shown, so that someone giving advice sees what the deck is meant to do (or that it is not written yet).
+    const canEdit = row.role === 'owner' || row.role === 'editor', concept = C().concept(deck).trim();
+    about.append(el('h3', '', 'コンセプト・やりたい動き'), concept ? el('p', 'deck-view-concept', concept)
+      : el('p', 'share-note', canEdit ? 'まだ書かれていません。「編集する」から書くと、見る人にも伝わります。' : 'まだ書かれていません。'));
+    about.append(el('h3', '', '主役カード'));
+    if (!heroes.length) about.append(el('p', 'share-note', 'まだ設定されていません。' + (canEdit ? 'カード詳細の☆で設定できます。' : '')));
+    const heroRow = el('div', 'deck-view-heroes');
+    heroes.forEach(k => {
+      const snap = deck.cardSnapshots[k], note = C().heroNote(deck, k).trim(), line = el('div', 'deck-view-note');
+      const open = btn('', 'deck-view-card', () => showCard(k, snap), `${C().title(snap)}の詳細`);
+      const img = el('img'); img.alt = ''; if (snap.image_url) img.src = snap.image_url; open.append(img);
+      const text = el('div'); text.append(el('strong', '', C().title(snap))); if (note) text.append(el('p', '', note));
+      line.append(open, text); heroRow.append(line);
+    });
+    if (heroes.length) about.append(heroRow);
     const ordered = C().orderedCopies(deck);
     zones.forEach(zone => {
       if (zones.length > 1) grid.append(el('p', 'deck-zone-head', `${zone.label} ${zone.count}枚`));
@@ -874,6 +889,15 @@
     p.then(row => {
       if (row.cover_image) img.src = row.cover_image; else img.remove();
       text.replaceChildren(el('strong', '', row.name), el('small', '', suggestion ? 'タップでデッキを開く' : `${row.owner_name || '名前なし'}さん・${countText(row)}`));
+      if (suggestion || !row.data) return;
+      // What the deck is about, at a glance: the hero cards and the start of the concept.
+      const deck = deckOf(row), heroes = C().heroes(deck).map(k => deck.cardSnapshots[k]).filter(Boolean).slice(0, 4), concept = C().concept(deck).trim();
+      if (concept) text.append(el('span', 'chat-deck-concept', concept));
+      if (heroes.length > 1) {
+        const strip = el('span', 'chat-deck-heroes');
+        heroes.forEach(snap => { const h = el('img'); h.alt = C().title(snap); if (snap.image_url) h.src = snap.image_url; strip.append(h); });
+        text.append(strip);
+      }
     }, () => { img.remove(); text.replaceChildren(el('strong', '', 'デッキ'), el('small', '', '見られないデッキです')); });
     return b;
   }

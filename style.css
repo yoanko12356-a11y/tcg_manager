@@ -2480,3 +2480,10 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
 .deck-copy.is-unowned .deck-copy-open img { filter: grayscale(.85) brightness(1.08) opacity(.55); }
 .deck-copy.is-unowned .deck-copy-open { position: relative; }
 .deck-unowned-badge { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); padding: 1px 6px; border-radius: 999px; background: #475569e6; color: #fff; font-size: .62rem; font-weight: 700; white-space: nowrap; pointer-events: none; }
+
+/* ===== 共有デッキ：主役カードを並べる。チャットのデッキカードにも主役とコンセプトを出す ===== */
+.deck-view-heroes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.deck-view-heroes .deck-view-note { grid-template-columns: 64px minmax(0, 1fr); }
+.chat-deck-concept { margin-top: 3px; font-size: .76rem; line-height: 1.5; color: #334155; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.chat-deck-heroes { display: flex; gap: 4px; margin-top: 5px; }
+.chat-deck .chat-deck-heroes img { width: 30px; }
