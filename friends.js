@@ -68,7 +68,7 @@
   function redraw() {
     renderHome();
     window.TCGChat?.refreshBadge();
-    // The friends tab and the side menu are drawn by groups.js; do not redraw under an open chat's keyboard.
+    // The talk list and the side menu are drawn by groups.js; do not redraw under an open chat's keyboard.
     if (document.body.classList.contains('group-mode') && !document.querySelector('#group-root .group-page-chat')) G()?.render();
   }
   async function act(run, done) {
@@ -178,7 +178,7 @@
   const prettyCode = c => String(c).replace(/^(.{5})(.{5})$/, '$1-$2');
   function openAdd(code) {
     withProfile(() => G().dialog('フレンドコードで申請', (form, msg) => {
-      const f = G().field('フレンドコード', code ? prettyCode(code) : '', 14, '相手の「フレンド」画面にある10文字のコードです。');
+      const f = G().field('フレンドコード', code ? prettyCode(code) : '', 14, '相手のトーク画面の「フレンドコード・フレンドの管理」にある10文字のコードです。');
       const preview = el('p', 'group-preview'); let timer = null, name = '';
       const check = async () => {
         const c = f.input.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); preview.textContent = ''; name = '';
@@ -209,34 +209,22 @@
     });
   }
 
-  // ---------- friends tab ----------
+  // ---------- friends on the talk screen ----------
   function person(name, avatar, sub, ...ops) {
     const li = el('li', 'group-member'), info = el('div', 'group-member-info'), box = el('div', 'group-member-ops');
     info.append(el('strong', '', name)); if (sub) info.append(el('span', 'group-note', sub));
     box.append(...ops); li.append(G().avatar(avatar, name), info, box); return li;
   }
   function section(heading, rows) { const s = el('div', 'group-section'), ul = el('ul', 'group-members'); ul.append(...rows); s.append(el('h3', '', heading), ul); return s; }
-  function page() {
+  // Parts of the talk screen (groups.js): requests waiting for my answer, at the top …
+  function incoming() {
+    const list = data.friends.filter(f => f.state === 'incoming');
+    return list.length ? [section(`届いたフレンド申請（${list.length}件）`, list.map(f => person(f.name, f.avatar_url, '', btn('承認', 'group-primary friends-small', () => answer(f, true)), btn('見送り', 'group-link', () => answer(f, false)))))] : [];
+  }
+  const isFriendChat = gid => data.friends.some(f => f.state === 'friend' && f.group_id === gid);
+  // … and my code, requests I sent and blocked people, at the bottom.
+  function manage() {
     const wrap = el('div', 'friends-page');
-    const head = el('div', 'group-head');
-    const actions = el('div', 'group-head-actions');
-    actions.append(btn('譲渡の一覧', 'group-secondary', openTrades), btn('＋ フレンドを追加', 'group-primary', () => openAdd('')));
-    head.append(el('h2', 'group-title', 'フレンド'), actions); wrap.append(head);
-
-    const incoming = data.friends.filter(f => f.state === 'incoming');
-    if (incoming.length) wrap.append(section(`届いた申請（${incoming.length}件）`, incoming.map(f => person(f.name, f.avatar_url, '', btn('承認', 'group-primary friends-small', () => answer(f, true)), btn('見送り', 'group-link', () => answer(f, false))))));
-
-    const friends = data.friends.filter(f => f.state === 'friend');
-    const list = el('div', 'group-list');
-    friends.forEach(f => {
-      const g = groups().find(x => x.id === f.group_id), unread = window.TCGChat?.unreadFor(f.group_id) || 0;
-      const card = btn('', 'group-card friends-card', () => G().open(f.group_id));
-      const text = el('div', 'group-card-text'); text.append(el('strong', 'group-card-name', f.name), el('span', 'group-card-meta', g && canPropose(g, f.user_id) ? '譲渡の提案ができます' : 'チャットを開く'));
-      card.append(G().avatar(f.avatar_url, f.name), text); if (unread) card.append(el('span', 'group-unread', unread > 99 ? '99+' : String(unread)));
-      list.append(card);
-    });
-    wrap.append(friends.length ? list : el('p', 'group-empty', 'まだフレンドがいません。グループのメンバー一覧か、下のフレンドコードから申請できます。'));
-
     const mine = el('div', 'group-section'); mine.append(el('h3', '', 'あなたのフレンドコード'));
     if (!data.profile) mine.append(el('p', 'group-note', '先に、フレンドに見せる表示名を決めてください。Googleの名前は使われません。'), btn('表示名を決める', 'group-primary', () => askProfile()));
     else {
@@ -649,5 +637,5 @@
   function start() { $('home-trades-all')?.addEventListener('click', openTrades); renderHome(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
-  window.TCGFriends = { available: () => ready && Boolean(user), badge, profileName, page, settings, memberActions, friendMenu, attachActions, myEntries, chatPreview, openTrade, openTrades, openRequest, renderHome, refresh };
+  window.TCGFriends = { available: () => ready && Boolean(user), badge, profileName, incoming, isFriendChat, manage, openAdd, settings, memberActions, friendMenu, attachActions, myEntries, chatPreview, openTrade, openTrades, openRequest, renderHome, refresh };
 })();

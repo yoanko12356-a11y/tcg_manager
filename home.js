@@ -103,7 +103,6 @@
     }
   }
 
-  // Groups: newest chat activity first is not known here, so groups with unread messages come first.
   function renderGroups() {
     const box = $('home-group-list'); if (!box) return;
     box.replaceChildren();
@@ -122,26 +121,30 @@
       if (!st.loading) { const make = el('button', 'home-group-action', '＋ グループを作る'); make.type = 'button'; make.addEventListener('click', () => G.create()); box.append(make); }
       return;
     }
-    const unread = id => window.TCGChat ? window.TCGChat.unreadFor(id) : 0;
-    const last = id => (window.TCGChat && window.TCGChat.latestFor ? window.TCGChat.latestFor(id) : null);
-    const when = g => { const m = last(g.id); return m ? Date.parse(m.created_at) || 0 : 0; };
-    // Like a messenger app: the group with the newest message comes first.
-    // Friends' one-to-one chats are listed here too.
-    const list = st.groups.slice().sort((a, b) => when(b) - when(a) || (unread(b.id) > 0) - (unread(a.id) > 0)).slice(0, 4);
-    for (const g of list) {
-      const row = el('button', 'home-group'); row.type = 'button';
-      row.addEventListener('click', () => G.open(g.id));
-      const n = unread(g.id), m = last(g.id), active = g.members.filter(x => !x.left_at).length;
-      if (G.icon) row.append(G.icon(g, 'home-group-icon'));
-      const text = el('span', 'home-group-text');
-      const head = el('span', 'home-group-head');
-      head.append(el('strong', 'home-group-name', g.name));
-      if (m) head.append(el('span', 'home-group-time', timeText(m.created_at)));
-      text.append(head, el('span', 'home-group-meta' + (n ? ' is-unread' : ''), m ? preview(g, m, st.user.id) : g.kind === 'dm' ? 'フレンド・まだメッセージはありません' : `メンバー ${active}人・まだメッセージはありません`));
-      row.append(text);
-      if (n) row.append(el('span', 'group-unread', n > 99 ? '99+' : String(n)));
-      box.append(row);
-    }
+    byLatest(st.groups).slice(0, 4).forEach(g => box.append(talkRow(g, () => G.open(g.id))));
+  }
+  // Groups and friends' one-to-one chats in one list, newest message first, like a messenger app.
+  // Used here and on the talk screen (groups.js).
+  const latest = id => (window.TCGChat && window.TCGChat.latestFor ? window.TCGChat.latestFor(id) : null);
+  const unreadOf = id => (window.TCGChat ? window.TCGChat.unreadFor(id) : 0);
+  function byLatest(list) {
+    const when = g => { const m = latest(g.id); return m ? Date.parse(m.created_at) || 0 : 0; };
+    return list.slice().sort((a, b) => when(b) - when(a) || (unreadOf(b.id) > 0) - (unreadOf(a.id) > 0));
+  }
+  function talkRow(g, onClick) {
+    const G = window.TCGGroups, row = el('button', 'home-group'); row.type = 'button'; row.dataset.group = g.id;
+    row.addEventListener('click', onClick);
+    const n = unreadOf(g.id), m = latest(g.id), dm = g.kind === 'dm', active = g.members.filter(x => !x.left_at).length;
+    // A friend has a round picture, a group a square one with the number of members after its name.
+    if (G.icon) row.append(dm ? G.avatar(g.icon_url, g.name) : G.icon(g, 'home-group-icon'));
+    const text = el('span', 'home-group-text'), head = el('span', 'home-group-head'), name = el('strong', 'home-group-name', g.name);
+    head.append(name);
+    if (!dm) head.append(el('span', 'home-group-size', `(${active})`));
+    if (m) head.append(el('span', 'home-group-time', timeText(m.created_at)));
+    text.append(head, el('span', 'home-group-meta' + (n ? ' is-unread' : ''), m ? preview(g, m, G.state().user.id) : 'まだメッセージはありません'));
+    row.append(text);
+    if (n) row.append(el('span', 'group-unread', n > 99 ? '99+' : String(n)));
+    return row;
   }
   function preview(g, m, myId) {
     const member = g.members.find(x => x.user_id === m.sender_id);
@@ -165,7 +168,7 @@
   }
   function render() { renderCollection(renderDecks()); renderGroups(); window.TCGFriends?.renderHome(); }
 
-  window.TCGHome = { render };
+  window.TCGHome = { render, byLatest, talkRow };
   document.addEventListener('tcg:cards-loaded', render);
   ['tcg:data-synced', 'tcg:lists-changed'].forEach(name => document.addEventListener(name, () => { if (document.body.classList.contains('home-mode')) render(); }));
   ['tcg:groups', 'tcg:unread', 'tcg:auth'].forEach(name => document.addEventListener(name, () => setTimeout(renderGroups, 0)));

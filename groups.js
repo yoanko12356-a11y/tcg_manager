@@ -12,7 +12,7 @@
   ];
   const $ = id => document.getElementById(id);
   let user = null, authKnown = false, groups = [], currentId = null, loading = false, loadError = '', menuOpen = false;
-  let tab = 'groups'; // 'groups' | 'friends' (friends.js draws the friends tab)
+  let friendsOpen = false; // the フレンドの管理 part under the talk list
 
   // ---------- small DOM helpers ----------
   function el(tag, cls, text) {
@@ -135,52 +135,50 @@
   function placeholder(text) {
     const box = el('section', 'group-placeholder');
     const icon = el('img', 'group-placeholder-icon'); icon.src = 'images/nav-group.svg'; icon.alt = '';
-    box.append(icon, el('h2', '', 'グループ'), el('p', '', text));
+    box.append(icon, el('h2', '', 'トーク'), el('p', '', text));
     return box;
   }
 
-  function tabs() {
-    const row = el('div', 'group-tabs'); row.setAttribute('role', 'tablist');
-    for (const [key, label, n] of [['groups', 'グループ', 0], ['friends', 'フレンド', window.TCGFriends?.badge() || 0]]) {
-      const b = btn(label, 'group-tab', () => { tab = key; render(); }); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(tab === key));
-      const unread = n + groups.filter(g => (g.kind === 'dm') === (key === 'friends')).reduce((sum, g) => sum + (window.TCGChat?.unreadFor(g.id) || 0), 0);
-      if (unread) b.append(el('span', 'group-unread', unread > 99 ? '99+' : String(unread)));
-      row.append(b);
-    }
-    return row;
-  }
+  // The talk list: groups and friends together, newest message first.
   function list() {
+    const F = window.TCGFriends, friends = Boolean(F?.available());
     const wrap = el('section', 'group-page');
-    if (window.TCGFriends?.available()) wrap.append(tabs()); else tab = 'groups';
-    if (tab === 'friends') { wrap.append(window.TCGFriends.page()); return wrap; }
     const head = el('div', 'group-head');
-    head.append(el('h2', 'group-title', 'グループ'));
+    head.append(el('h2', 'group-title', 'トーク'));
     const actions = el('div', 'group-head-actions');
-    actions.append(btn('コードで参加', 'group-secondary', () => openJoin('')), btn('＋ グループを作る', 'group-primary', openCreate));
+    if (friends) actions.append(btn('譲渡の一覧', 'group-secondary', F.openTrades));
+    actions.append(btn('＋ 追加', 'group-primary', openAddMenu));
     head.append(actions);
     wrap.append(head);
     if (loading && !groups.length) wrap.append(el('p', 'group-note', '読み込み中…'));
     if (loadError) wrap.append(el('p', 'group-error', loadError));
-    const shown = groups.filter(g => g.kind !== 'dm');
+    if (friends) wrap.append(...F.incoming());
+    // A one-to-one chat is listed while that person is a friend.
+    const shown = groups.filter(g => g.kind !== 'dm' || (friends && F.isFriendChat(g.id)));
     if (!loading && !loadError && !shown.length) {
-      wrap.append(el('p', 'group-empty', 'まだグループがありません。「＋ グループを作る」で作るか、友達から届いた招待リンク・招待コードで参加できます。'));
+      wrap.append(el('p', 'group-empty', 'まだトークがありません。「＋ 追加」から、グループを作る・招待コードで参加する・フレンドを追加する、ができます。'));
     }
-    const grid = el('div', 'group-list');
-    for (const g of shown) {
-      const active = g.members.filter(m => !m.left_at);
-      const card = btn('', 'group-card', () => { currentId = g.id; menuOpen = false; render(); window.scrollTo(0, 0); });
-      const unread = window.TCGChat?.unreadFor(g.id) || 0;
-      if (unread) card.append(el('span', 'group-unread', unread > 99 ? '99+' : String(unread)));
-      const faces = el('div', 'group-card-faces');
-      active.slice(0, 4).forEach(m => faces.append(avatar(m.avatar_url, m.display_name)));
-      const text = el('div', 'group-card-text');
-      text.append(el('strong', 'group-card-name', g.name), el('span', 'group-card-meta', `メンバー ${active.length}人` + (isOwner(g) ? '・作成者' : '')));
-      text.append(faces);
-      card.append(groupIcon(g, 'group-card-icon'), text);
-      grid.append(card);
+    const rows = el('div', 'talk-list');
+    window.TCGHome.byLatest(shown).forEach(g => rows.append(window.TCGHome.talkRow(g, () => { currentId = g.id; menuOpen = false; render(); window.scrollTo(0, 0); })));
+    if (shown.length) wrap.append(rows);
+    if (friends) {
+      const more = el('details', 'talk-friends'), box = F.manage();
+      more.open = friendsOpen; more.addEventListener('toggle', () => { friendsOpen = more.open; });
+      more.append(el('summary', '', 'フレンドコード・フレンドの管理'), box);
+      wrap.append(more);
     }
-    wrap.append(grid);
     return wrap;
+  }
+  function openAddMenu() {
+    dialog('追加', form => {
+      const pick = (title, note, run) => {
+        const b = btn('', 'talk-add', () => { $('group-dialog').close(); run(); }); b.type = 'button';
+        b.append(el('strong', '', title), el('small', '', note)); form.append(b);
+      };
+      if (window.TCGFriends?.available()) pick('フレンドを追加', '相手のフレンドコードで申請します。', () => window.TCGFriends.openAdd(''));
+      pick('グループを作る', '作ったあと、招待リンクで友達を呼べます。', openCreate);
+      pick('コードでグループに参加', '届いた招待コードを入力します。', () => openJoin(''));
+    });
   }
 
   // What I see in this chat. Until supabase/013_suggest_in_chat.sql is run the column is missing and nothing is shown.
@@ -201,8 +199,8 @@
   function detail(g) {
     const wrap = el('section', 'group-page');
     const head = el('div', 'group-head');
-    const back = btn('〈', 'group-back', () => { currentId = null; tab = g.kind === 'dm' ? 'friends' : 'groups'; render(); });
-    back.setAttribute('aria-label', g.kind === 'dm' ? 'フレンド一覧に戻る' : 'グループ一覧に戻る');
+    const back = btn('〈', 'group-back', () => { currentId = null; render(); });
+    back.setAttribute('aria-label', 'トーク一覧に戻る');
     const activeCount = g.members.filter(m => !m.left_at).length;
     const title = el('div', 'group-head-title');
     title.append(el('h2', 'group-title', g.name), el('span', 'group-head-meta', g.kind === 'dm' ? 'フレンド' : `メンバー ${activeCount}人`));
@@ -488,6 +486,9 @@
   // Coming back to the group screen refreshes the list (members may have joined meanwhile).
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && user && document.body.classList.contains('group-mode')) load(); });
 
+  // A new message moves its chat to the top of the list.
+  document.addEventListener('tcg:unread', () => { if (user && !currentId && document.body.classList.contains('group-mode')) render(); });
+
   captureInviteLink();
   if (pendingCode() && document.readyState !== 'loading') resumeInvite();
   else if (pendingCode()) document.addEventListener('DOMContentLoaded', resumeInvite, { once: true });
@@ -506,9 +507,9 @@
   function openGroup(id) {
     if (typeof switchView === 'function') switchView('group');
     const found = groups.find(g => g.id === id);
-    if (found) { tab = found.kind === 'dm' ? 'friends' : 'groups'; currentId = id; menuOpen = false; render(); window.scrollTo(0, 0); }
+    if (found) { currentId = id; menuOpen = false; render(); window.scrollTo(0, 0); }
   }
   window.TCGGroups = { icon: groupIcon, avatar, dialog, field, submitRow, confirmAction, copy,
-    showFriends: () => { if (typeof switchView === 'function') switchView('group'); currentId = null; tab = 'friends'; render(); },
+    showFriends: () => { if (typeof switchView === 'function') switchView('group'); currentId = null; friendsOpen = true; render(); },
     reload: load, render, open: openGroup, state: () => ({ user, authKnown, loading, loadError, groups, currentId }), create: () => { if (typeof switchView === 'function') switchView('group'); if (user) openCreate(); } };
 })();

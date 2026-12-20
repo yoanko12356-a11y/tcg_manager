@@ -2490,3 +2490,19 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
   .modal-close-btn { top: 4px; right: 12px; }
   .modal-media .modal-card-image { width: min(100%, 340px, 46vh); width: min(100%, 340px, 46dvh); border-radius: 10px; }
 }
+
+/* ===== トーク：グループとフレンドを1つの一覧に（新しいメッセージ順） ===== */
+.talk-list { display: grid; grid-template-columns: minmax(0, 1fr); background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; }
+.talk-list .home-group { border: 0; border-radius: 0; background: none; padding: 13px 14px; gap: 12px; }
+.talk-list .home-group + .home-group { border-top: 1px solid #eef2f6; }
+.talk-list .home-group:hover { background: #f8fafc; }
+.home-group > .group-avatar, .talk-list .home-group-icon { width: 48px; height: 48px; flex: none; }
+.home-group-list .home-group > .group-avatar { width: 44px; height: 44px; }
+.home-group-head .home-group-name { flex: 0 1 auto; }
+.home-group-size { flex: none; margin-left: -4px; font-size: .8rem; color: #64748b; }
+.home-group-head .home-group-time { margin-left: auto; }
+.talk-friends { margin-top: 18px; }
+.talk-friends > summary { padding: 10px 4px; font-size: .9rem; font-weight: 700; color: #475569; cursor: pointer; }
+.talk-add { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 13px 14px; border: 1px solid #cbd5e1; border-radius: 12px; background: #fff; color: #0f172a; font: inherit; text-align: left; cursor: pointer; }
+.talk-add:hover { border-color: #3f87a6; background: #f3f9fc; }
+.talk-add small { color: #64748b; font-size: .8rem; }
