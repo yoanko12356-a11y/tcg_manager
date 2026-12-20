@@ -2,13 +2,13 @@
    - Friends: my profile (the name friends see), friend code / link, requests, block and report. A
      friend's chat is a group of kind "dm", so groups.js and chat.js show it like any other chat.
    - Hand-overs: notices on the home screen for wanted cards someone holds, 「これ欲しい」 from a
-     member's collection, proposals (あげる / 交換 / 貸す), and the steps up to 受け渡し完了.
+     member's collection, proposals (あげる / トレード / 貸す, also from cards attached in the chat), and the steps up to 受け渡し完了.
    There are no prices or payments anywhere in this feature, on purpose.
    Until the SQL is run, available() is false and nothing of this is shown. */
 (function () {
   'use strict';
   const PENDING_KEY = 'tcg_pending_friend', AGREED_KEY = 'tcg_trade_agreed_v1', WANTS_KEY = 'tcg_trade_wants_v1';
-  const KIND = { give: 'あげる', exchange: '交換', lend: '貸す' };
+  const KIND = { give: 'あげる', exchange: 'トレード', lend: '貸す' };
   const STATUS = { proposed: '返事待ち', accepted: '受け渡し待ち', declined: '見送り', cancelled: 'キャンセル', completed: '完了', lent: '貸出中', returned: '返却済み' };
   const ACTION = { propose: '提案', accept: 'OK', decline: '見送り', cancel: 'キャンセル', done: '受け渡し完了', undo: '完了の取り消し', return: '返却' };
   const $ = id => document.getElementById(id);
@@ -346,29 +346,69 @@
   function agree(then) {
     if (store(AGREED_KEY)) { then(); return; }
     const { d, body, show } = sheet('trade-agree', '譲渡を使う前に'), ul = el('ul', 'trade-rules');
-    ['お金のやり取りは禁止です。金額の相談もしないでください。', 'カードの受け渡しは、当人同士の責任で行ってください。', '「あげる・交換・貸す」と枚数を、OKの前に必ず確認してください。', '困ったことがあったら、通報とブロックを使えます。'].forEach(t => ul.append(el('li', '', t)));
+    ['お金のやり取りは禁止です。金額の相談もしないでください。', 'カードの受け渡しは、当人同士の責任で行ってください。', '「あげる・トレード・貸す」と枚数を、OKの前に必ず確認してください。', '困ったことがあったら、通報とブロックを使えます。'].forEach(t => ul.append(el('li', '', t)));
     body.append(ul, btn('わかった', 'share-primary', () => { store(AGREED_KEY, true); d.close(); then(); })); show();
   }
-  // where: { g, uid, name, cards? } cards = cards of theirs that I would like
+  const total = cards => cards.reduce((n, c) => n + c.count, 0);
+  // 「A」×2、「B」×1 ほか2種
+  const listText = cards => cards.slice(0, 3).map(c => `「${title(c.name)}」×${c.count}`).join('、') + (cards.length > 3 ? ` ほか${cards.length - 3}種` : '');
+  const myEntries = () => (typeof userCollection === 'undefined' ? [] : Object.entries(userCollection));
+
+  // ---------- cards attached in the chat: 「これ使う？」 and トレード ----------
+  const tradable = list => list.map(i => ({ name: i.full || (findCard(i.name) || {}).name || i.name, count: 1, image: i.image }));
+  function attachActions(gid, list, clear) {
+    const g = groups().find(x => x.id === gid);
+    if (!ready || !g || !g.trade_enabled) return [];
+    return [btn('これ使う？（あげる・貸す）', 'chat-trade-btn', () => offer(g, tradable(list), clear)),
+      btn('トレードに出す', 'chat-trade-btn', () => chooseWho(g, 'トレードする相手', p => propose({ ...p, mine: tradable(list), kind: 'exchange', onSent: clear })))];
+  }
+  // People here I can send a proposal to.
+  const partners = g => g.members.filter(m => !m.left_at && m.user_id !== (user && user.id) && canPropose(g, m.user_id));
+  const whyNot = g => (!(myRow(g) || {}).trade_send ? '先に、右上のメニューで「譲渡の提案をする」をオンにしてください。'
+    : g.kind === 'dm' ? `${g.name} さんが「譲渡の提案を受ける」をオンにすると提案できます。` : '「譲渡の提案を受ける」をオンにしているメンバーが、まだいません。');
+  function chooseWho(g, heading, then, everyone) {
+    const list = partners(g);
+    if (g.kind === 'dm' && list.length) { then({ g, uid: list[0].user_id, name: g.name }); return; }
+    const { d, body, show } = sheet('trade-who', heading);
+    if (everyone) body.append(btn(g.kind === 'dm' ? 'チャットで聞く' : 'みんなに聞く', 'share-primary', () => { d.close(); everyone(); }), el('p', 'share-note', 'カード付きのメッセージが入力欄に入ります。送る前に書き換えられます。'));
+    list.forEach(m => body.append(btn(`${m.display_name} さんに提案する`, 'share-secondary', () => { d.close(); then({ g, uid: m.user_id, name: m.display_name }); })));
+    if (!list.length) body.append(el('p', 'share-note', whyNot(g)));
+    show();
+  }
+  function offer(g, cards, clear) {
+    chooseWho(g, '誰に聞く？', p => propose({ ...p, iGive: true, mine: cards, onSent: clear }),
+      () => window.TCGChat.quote(g.id, 'これ持ってるから使う？', []));
+  }
+
+  // where: { g, uid, name, cards?, mine?, kind?, iGive? } cards = theirs that I would like, mine = my own to hand over
   function propose(where) { agree(() => proposeForm(where)); }
-  function proposeForm({ g, uid, name, cards }) {
+  function proposeForm({ g, uid, name, cards, mine: myCards, kind: startKind, iGive: startGive, onSent }) {
     const { d, body, show, msg } = sheet('trade-propose', `${name} さんに譲渡を提案`);
-    let kind = 'give', iGive = false; const theirs = new Map((cards || []).map(c => [c.name, { ...c, image: imageOf(c.name) }])), mine = new Map();
+    let kind = startKind || 'give', iGive = Boolean(startGive); const theirs = new Map((cards || []).map(c => [c.name, { ...c, image: imageOf(c.name) }])), mine = new Map((myCards || []).map(c => [c.name, { ...c }]));
+    const theyShow = Boolean((rowOf(g, uid) || {}).collection_visible);
     const radios = (heading, options, get, set) => {
       const box = el('div', 'trade-choice'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', heading);
       options.forEach(([key, label]) => { const b = btn(label, 'trade-choice-btn', () => { set(key); draw(); }); b.setAttribute('aria-pressed', String(get() === key)); box.append(b); });
       return box;
     };
+    const pick = (map, heading, owned, ownedLabel) => window.TCGCardPicker.open({ owned, ownedLabel, ownedOn: true, max: 10, title: heading, doneLabel: n => `${n}種類を選ぶ`, emptyLabel: '選ばない',
+      initial: [...map.keys()].map(chatCard),
+      onDone: list => { const old = new Map(map); map.clear(); list.forEach(i => { const full = i.full || i.name; map.set(full, old.get(full) || { name: full, count: 1, image: i.image }); }); draw(); } });
+    // My side lists my collection first; their side lists theirs when they show it. Either can search all cards.
+    async function choose(map, heading) {
+      if (map === mine) { pick(map, heading, myEntries()); return; }
+      let entries = [];
+      if (theyShow) { try { entries = Object.entries((await rpc('member_collection', { gid: g.id, member: uid })) || {}); } catch (e) { /* search all cards instead */ } }
+      pick(map, heading, entries, `${name}さんのコレクションだけ`);
+    }
     const picker = (map, heading) => {
-      const box = el('div', 'trade-side'), grid = el('div', 'trade-cards'); box.append(el('h4', '', heading), grid);
+      const box = el('div', 'trade-side'), grid = el('div', 'trade-cards'); box.append(el('h4', '', map.size ? `${heading}（${total([...map.values()])}枚）` : heading), grid);
       map.forEach((c, key) => {
         const tile = el('div', 'trade-pick'), step = el('div', 'suggest-stepper');
-        step.append(btn('−', 'suggest-step', () => { if (c.count <= 1) map.delete(key); else c.count--; draw(); }, '1枚減らす'), el('span', '', String(c.count)), btn('＋', 'suggest-step', () => { c.count = Math.min(99, c.count + 1); draw(); }, '1枚増やす'));
+        step.append(btn('−', 'suggest-step', () => { if (c.count <= 1) map.delete(key); else c.count--; draw(); }, '1枚減らす'), el('span', '', String(c.count)), btn('＋', 'suggest-step', () => { c.count = Math.min(map === mine ? Math.max(c.count, Number(userCollection[key]) || 0) : 99, c.count + 1); draw(); }, '1枚増やす'));
         tile.append(cardThumb(c), step); grid.append(tile);
       });
-      box.append(btn('＋ カードを選ぶ', 'share-secondary', () => window.TCGCardPicker.open({ max: 10, title: heading, doneLabel: n => `${n}種類を選ぶ`, emptyLabel: '選ばない',
-        initial: [...map.keys()].map(chatCard),
-        onDone: list => { const old = new Map(map); map.clear(); list.forEach(i => { const full = i.full || i.name; map.set(full, old.get(full) || { name: full, count: 1, image: i.image }); }); draw(); } })));
+      box.append(btn(map === mine ? '＋ コレクションから選ぶ' : theyShow ? `＋ ${name}さんのコレクションから選ぶ` : '＋ カードを選ぶ', 'share-secondary', () => choose(map, heading)));
       return box;
     };
     const due = el('input', 'trade-date'); due.type = 'date'; due.min = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); due.setAttribute('aria-label', '返す日');
@@ -388,6 +428,9 @@
         msg(''); confirmStep(p);
       }));
     }
+    const proposalText = p => (kind === 'exchange' ? `トレードの相談：${listText(p.cards)} を渡すから、${listText(p.back)} がほしい`
+      : p.iGive ? `${listText(p.cards)} 持ってるから使う？（${KIND[kind]}${kind === 'lend' ? '・返す日 ' + dateText(due.value + 'T00:00:00') : ''}）`
+        : `${listText(p.cards)} がほしい（${kind === 'lend' ? '借りたい' : 'ゆずってほしい'}）`);
     function confirmStep(p) {
       const send = btn('この内容で提案する', 'share-primary', async () => {
         send.disabled = true; msg('送っています…');
@@ -397,10 +440,10 @@
         catch (e) { send.disabled = false; msg(friendly(e), true); return; }
         // The proposal itself is saved; the chat message only points to it.
         try {
-          await rpc('send_message', { gid: g.id, cid: crypto.randomUUID(), msg: `${g.kind === 'dm' ? '' : name + 'さんへ、'}譲渡の相談（${KIND[kind]}）\n${location.origin + location.pathname}?trade=${t.id}`,
+          await rpc('send_message', { gid: g.id, cid: crypto.randomUUID(), msg: `${g.kind === 'dm' ? '' : name + 'さんへ、'}${proposalText(p)}\n${location.origin + location.pathname}?trade=${t.id}`,
             attached: [...p.cards, ...p.back].slice(0, 10).map(c => { const i = chatCard(c.name); return { key: i.key, name: i.name, code: i.code, image: i.image }; }) });
         } catch (e) { window.alert('提案は届きましたが、チャットには送れませんでした。'); }
-        d.close(); await refresh(); G().open(g.id);
+        d.close(); if (onSent) onSent(); await refresh(); G().open(g.id);
       });
       body.replaceChildren(el('p', 'trade-confirm-lead', 'この内容で間違いないか、確認してください。'),
         tradeBody({ kind, i_give: p.iGive, other_name: name, cards: p.cards, back_cards: p.back, due_date: due.value, note: note.value }),
@@ -414,8 +457,8 @@
   function tradeBody(t) {
     const box = el('div', 'trade-body'), giver = t.i_give ? 'あなた' : `${t.other_name}さん`, taker = t.i_give ? `${t.other_name}さん` : 'あなた';
     const side = (text, cards) => { const s = el('div', 'trade-side'), grid = el('div', 'trade-cards'); cards.forEach(c => grid.append(cardThumb(c))); s.append(el('h4', '', text), grid); return s; };
-    box.append(el('span', 'trade-kind is-' + t.kind, KIND[t.kind]), side(`${giver} → ${taker}`, t.cards));
-    if (t.back_cards && t.back_cards.length) box.append(side(`${taker} → ${giver}`, t.back_cards));
+    box.append(el('span', 'trade-kind is-' + t.kind, KIND[t.kind]), side(`${giver} → ${taker}（${total(t.cards)}枚）`, t.cards));
+    if (t.back_cards && t.back_cards.length) box.append(side(`${taker} → ${giver}（${total(t.back_cards)}枚）`, t.back_cards));
     if (t.kind === 'lend' && t.due_date) box.append(el('p', 'trade-due-text', `返す日：${dateText(t.due_date + 'T00:00:00')}`));
     if (t.note) box.append(el('p', 'trade-note-text', t.note));
     return box;
@@ -509,5 +552,5 @@
   function start() { $('home-trades-all')?.addEventListener('click', openTrades); renderHome(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
-  window.TCGFriends = { available: () => ready && Boolean(user), badge, profileName, page, settings, memberActions, friendMenu, chatPreview, openTrade, openTrades, renderHome, refresh };
+  window.TCGFriends = { available: () => ready && Boolean(user), badge, profileName, page, settings, memberActions, friendMenu, attachActions, myEntries, chatPreview, openTrade, openTrades, renderHome, refresh };
 })();

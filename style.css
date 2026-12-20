@@ -2442,3 +2442,14 @@ button.suggest-card:hover img { outline: 2px solid #3b82f6; outline-offset: 1px;
 .collection-swipe-note { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translate(-50%, 12px); z-index: 4000; padding: 8px 16px; border-radius: 999px;
   background: #1e293b; color: #fff; font-size: .85rem; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: calc(100vw - 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .collection-swipe-note.is-shown { opacity: 1; transform: translate(-50%, 0); }
+
+/* ===== チャットで添付したカードの譲渡・トレード ===== */
+.chat-trade-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 2px 8px; }
+.chat-trade-row[hidden], .chat-picker-owned[hidden] { display: none; }
+.chat-trade-btn { padding: 7px 12px; border: 1px solid #3f87a6; border-radius: 999px; background: #e3f2f8; color: #0f3443; font: inherit; font-size: .8rem; font-weight: 700; cursor: pointer; }
+.chat-picker-owned { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: .88rem; font-weight: 700; color: #334155; cursor: pointer; }
+.chat-picker-owned input { width: 20px; height: 20px; }
+.chat-pick-owned { font-size: .7rem; color: #1d6f91; font-weight: 700; }
+.chat-attach-item .chat-card { width: 56px; max-width: 56px; min-width: 0; }
+.chat-attach-row { padding-top: 6px; }
+.chat-trade { margin-bottom: 8px; }

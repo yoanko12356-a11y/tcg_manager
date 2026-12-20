@@ -342,6 +342,8 @@
       chat.attachRow.append(tile);
     });
     chat.attachRow.hidden = !chat.attach.length;
+    const gid = chat.gid, tradeOps = chat.attach.length && window.TCGFriends ? window.TCGFriends.attachActions(gid, chat.attach.slice(), () => { if (chat && chat.gid === gid) { chat.attach = []; draw({ composer: true }); } }) : [];
+    chat.tradeRow.replaceChildren(...tradeOps); chat.tradeRow.hidden = !tradeOps.length;
     chat.noticeBox.textContent = chat.notice || '';
     chat.noticeBox.hidden = !chat.notice;
     if (opts.composer || chat.input.value !== chat.draft) chat.input.value = chat.draft;
@@ -364,7 +366,7 @@
     const attachRow = el('div', 'chat-attach-row'); attachRow.hidden = true;
     const noticeBox = el('p', 'chat-notice'); noticeBox.hidden = true;
     const bar = el('div', 'chat-bar');
-    const cardBtn = btn('', 'chat-card-btn', () => openPicker({ initial: chat.attach, onDone: list => { chat.attach = list; draw({ composer: true }); chat.input.focus(); } }), 'カードを添付');
+    const cardBtn = btn('', 'chat-card-btn', () => openPicker({ initial: chat.attach, owned: window.TCGFriends?.myEntries(), onDone: list => { chat.attach = list; draw({ composer: true }); chat.input.focus(); } }), 'カードを添付');
     const cardIcon = el('img'); cardIcon.src = 'images/nav-collection.svg'; cardIcon.alt = '';
     cardBtn.append(cardIcon, el('span', '', 'カード'));
     const input = el('textarea', 'chat-input'); input.rows = 1; input.placeholder = 'メッセージを入力'; input.maxLength = MAX_LENGTH + 200;
@@ -374,11 +376,12 @@
     const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !coarse) { e.preventDefault(); send(); } });
     const sendBtn = btn('送信', 'chat-send', send);
+    const tradeRow = el('div', 'chat-trade-row'); tradeRow.hidden = true; // what to do with the attached cards (friends.js)
     bar.append(cardBtn, input, sendBtn);
-    composer.append(attachRow, noticeBox, bar);
+    composer.append(attachRow, tradeRow, noticeBox, bar);
     root.append(status, list, newPill, composer);
     container.append(root);
-    Object.assign(chat, { root, status, list, newPill, attachRow, noticeBox, input, sendBtn });
+    Object.assign(chat, { root, status, list, newPill, attachRow, noticeBox, input, sendBtn, tradeRow });
   }
 
   // ---------- card picker ----------
@@ -386,6 +389,7 @@
   // Same search as the search screen and the deck editor: keyword box, civilization icons, and the
   // gear for extra keyword boxes, cost / power ranges and the civilization rule.
   // opts: { initial: [cardInfo], max, title, doneLabel(n), emptyLabel, onDone(list) }. Also used by deck suggestions.
+  // opts.owned: [[card name, count]] adds a switch that lists only those cards (ownedLabel, ownedOn: start switched on).
   function openPicker(opts = {}) {
     const max = opts.max || MAX_CARDS;
     let dialog = document.getElementById('chat-card-dialog');
@@ -455,6 +459,9 @@
     const foot = el('div', 'chat-picker-foot');
     const done = btn('', 'chat-send', () => { dialog.close(); if (opts.onDone) opts.onDone(picked.slice(0, max)); });
     foot.append(btn('キャンセル', 'chat-action', () => dialog.close()), done);
+    const owned = new Map((opts.owned || []).filter(e => Number(e[1]) > 0)), ownedBox = el('label', 'chat-picker-owned'), ownedOnly = el('input');
+    ownedOnly.type = 'checkbox'; ownedOnly.checked = Boolean(opts.ownedOn && owned.size); ownedOnly.addEventListener('change', request);
+    ownedBox.append(ownedOnly, document.createTextNode(opts.ownedLabel || '自分のコレクションだけ')); ownedBox.hidden = !owned.size;
     const ready = typeof allCards !== 'undefined' && allCards.length && typeof matchesCardSearchFilters === 'function';
 
     function filters() {
@@ -487,10 +494,10 @@
       if (!ready) { info.textContent = 'カードデータを読み込み中です。少し待ってから開き直してください。'; return; }
       const f = filters();
       const active = f.normalizedKeywords.length || f.slideConditions.length || f.selectedCivs.length || [f.costMin, f.costMax, f.powerMin, f.powerMax].some(n => !Number.isNaN(n));
-      if (!active) { info.textContent = `キーワードや文明で探して、カードを選んでください（最大${max}種類）。`; return; }
-      let hits = allCards.filter(card => matchesCardSearchFilters(card, f)).sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+      if (!active && !ownedOnly.checked) { info.textContent = `キーワードや文明で探して、カードを選んでください（最大${max}種類）。`; return; }
+      let hits = allCards.filter(card => (!ownedOnly.checked || owned.has(card.name)) && matchesCardSearchFilters(card, f)).sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
       const seen = new Set();
-      hits = hits.filter(card => { const k = unique.checked ? (window.TCGDeckCore ? window.TCGDeckCore.title(card) : card.name) : cardInfo(card).key; if (seen.has(k)) return false; seen.add(k); return true; });
+      hits = hits.filter(card => { const k = unique.checked && !ownedOnly.checked ? (window.TCGDeckCore ? window.TCGDeckCore.title(card) : card.name) : cardInfo(card).key; if (seen.has(k)) return false; seen.add(k); return true; });
       info.textContent = hits.length ? `${hits.length.toLocaleString()}件` : '一致するカードがありません。';
       hits.slice(0, limit).forEach(card => { const ci = cardInfo(card); grid.append(pickTile(ci, picked.some(p => p.key === ci.key))); });
       more.hidden = hits.length <= limit;
@@ -507,12 +514,13 @@
       const img = el('img'); img.alt = ''; img.loading = 'lazy'; if (ci.image) img.src = ci.image;
       img.addEventListener('error', () => img.removeAttribute('src'), { once: true });
       tile.append(img, el('span', 'chat-pick-code', ci.code), el('span', 'chat-card-name', ci.name));
+      if (owned.has(ci.full)) tile.append(el('span', 'chat-pick-owned', `所持${owned.get(ci.full)}`));
       if (on) tile.append(el('span', 'chat-pick-check', '✓'));
       return tile;
     }
     query.addEventListener('input', request);
     const body = el('div', 'chat-picker-body');
-    body.append(queryRow, civs, options, info, grid, more);
+    body.append(queryRow, civs, ownedBox, options, info, grid, more);
     dialog.append(head, tray, body, foot);
     update();
     dialog.showModal();
