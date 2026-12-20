@@ -617,16 +617,14 @@ const uniqueCheckbox = document.getElementById('uniqueModeCheckbox');
   // ▲▲▲ ここまで ▲▲▲
 
 
+  window.TCGEndless.stop(container);
   if (displayCards.length === 0) {
     container.innerHTML = `<p class="empty-search-message">一致するカードが見つかりませんでした...</p>`;
     return;
   }
 
-  container.innerHTML = "";
-
-  const limitedDisplayCards = displayCards.slice(0, displayedCount);
-
-  limitedDisplayCards.forEach(card => {
+  // 端まで来たら続きだけを足す（endless.js）。全部出したら何もしない
+  window.TCGEndless.fill(container, displayCards, card => {
   const cardEl = document.createElement('div');
 
   // ★ コレクションカードをドラッグ可能にする
@@ -687,8 +685,8 @@ const uniqueCheckbox = document.getElementById('uniqueModeCheckbox');
     });
 
     updateCountBadge(cardEl, Number(userCollection[card.name]) || 0); // コレクションの枚数
-    container.appendChild(cardEl);
-  });
+    return cardEl;
+  }, { page: 40, shown: displayedCount, count: n => { displayedCount = n; } });
 }
 
 // --- イベント設定（文明ボタン・サブ検索切り替え） ---
@@ -1046,21 +1044,6 @@ function setupNavigationAndSearch() {
       if (searchInput) searchInput.value = "";
       renderRankings();
     });
-  });
-
-  window.addEventListener('scroll', () => {
-    const searchView = document.getElementById('search-view');
-    // 検索画面が表示されているときだけ発火させる
-    if (document.body.classList.contains('search-mode')) {
-      const { scrollTop, scrollHeight, clientHeight } = document.documentElement;
-      // ページの一番下からあと 200px くらいの位置に来たら次の50枚をロード！
-      if (scrollTop + clientHeight >= scrollHeight - 200) {
-        displayedCount += 25;
-        const searchInput = document.getElementById("search-input");
-        const query = searchInput ? searchInput.value : "";
-        renderSearchResults(query, false);
-      }
-    }
   });
 }
 
