@@ -7,6 +7,10 @@
   const OUTBOX_KEY = 'tcg_chat_outbox_v1';
   const PAGE = 50, MAX_CARDS = 10, MAX_LENGTH = 2000;
   const COLS = 'id,group_id,sender_id,client_id,body,cards,created_at,deleted_at,deleted_by';
+  // Quoting needs supabase/013_chat_reply.sql. Until it has been run, the chat works as before without it.
+  let replyOn = true;
+  const cols = () => replyOn ? COLS + ',reply_to' : COLS;
+  const missingReply = error => /reply_to|42703/.test(String((error && error.message) || '') + (error && error.code));
   const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 
   let me = null;                      // signed-in user id
@@ -123,11 +127,28 @@
 
   async function fetchPage(beforeId) {
     const c = await client();
-    let q = c.from('group_messages').select(COLS).eq('group_id', chat.gid);
+    let q = c.from('group_messages').select(cols()).eq('group_id', chat.gid);
     if (beforeId) q = q.lt('id', beforeId);
     const { data, error } = await q.order('id', { ascending: false }).limit(PAGE);
+    if (error && replyOn && missingReply(error)) { replyOn = false; return fetchPage(beforeId); }
     if (error) throw error;
     return data || [];
+  }
+  // Quoted messages that are not on the screen yet (older than the loaded pages) are fetched on their own.
+  async function fetchQuoted() {
+    if (!chat || !replyOn) return;
+    const gid = chat.gid;
+    const ids = [...new Set(sorted().map(m => m.reply_to).filter(id => id && !chat.messages.has(Number(id)) && !chat.quoted.has(Number(id))))];
+    if (!ids.length) return;
+    ids.forEach(id => chat.quoted.set(Number(id), null)); // asked for; null until it arrives
+    try {
+      const c = await client();
+      const { data, error } = await c.from('group_messages').select(cols()).eq('group_id', gid).in('id', ids);
+      if (error) throw error;
+      if (!chat || chat.gid !== gid) return;
+      (data || []).forEach(m => chat.quoted.set(Number(m.id), { ...m, id: Number(m.id) }));
+      draw();
+    } catch (e) { if (chat && chat.gid === gid) ids.forEach(id => chat.quoted.delete(Number(id))); }
   }
   async function fetchReads() {
     const c = await client();
@@ -145,7 +166,7 @@
       rows.forEach(put); await fetchReads(); chat.error = ''; chat.loaded = true;
     } catch (e) { if (chat && chat.gid === gid) chat.error = friendly(e); }
     if (!chat || chat.gid !== gid) return;
-    chat.loading = false; draw({ stick: true }); markRead();
+    chat.loading = false; draw({ stick: true }); markRead(); fetchQuoted();
   }
   async function loadOlder() {
     if (!chat || chat.loadingOlder || !chat.hasMore) return;
@@ -160,6 +181,7 @@
     if (!chat || chat.gid !== gid) return;
     chat.loadingOlder = false; draw();
     if (chat.list) chat.list.scrollTop = chat.list.scrollHeight - before;
+    fetchQuoted();
   }
 
   // Live updates for the open group. If the connection drops, everything is fetched again on reconnect.
@@ -168,7 +190,7 @@
     if (!chat || chat.gid !== gid || typeof c.channel !== 'function') return;
     const filter = 'group_id=eq.' + gid;
     const channel = c.channel('chat:' + gid)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'group_messages', filter }, p => { put(p.new); draw({ arrived: p.new.sender_id !== me }); markRead(); })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'group_messages', filter }, p => { put(p.new); draw({ arrived: p.new.sender_id !== me }); markRead(); fetchQuoted(); })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'group_messages', filter }, p => { put(p.new); draw(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'group_reads', filter }, p => {
         if (p.new && p.new.user_id) { chat.reads.set(p.new.user_id, Number(p.new.last_read_id)); draw(); }
@@ -202,9 +224,9 @@
     const body = chat.draft.replace(/\s+$/, '');
     if (!body.trim() && !chat.attach.length) return;
     if (body.length > MAX_LENGTH) { chat.notice = `メッセージは${MAX_LENGTH}文字までです（今 ${body.length}文字）。`; draw(); return; }
-    const item = { cid: uuid(), gid: chat.gid, owner: me, body, cards: chat.attach.slice(), created: new Date().toISOString(), status: 'sending' };
+    const item = { cid: uuid(), gid: chat.gid, owner: me, body, cards: chat.attach.slice(), reply: chat.reply || null, created: new Date().toISOString(), status: 'sending' };
     outbox.push(item); saveOutbox();
-    chat.draft = ''; chat.attach = []; chat.notice = ''; chat.mention = null; chat.mentionBox.hidden = true;
+    chat.draft = ''; chat.attach = []; chat.notice = ''; chat.reply = null; chat.mention = null; chat.mentionBox.hidden = true;
     draw({ stick: true, composer: true });
     deliver(item);
   }
@@ -212,7 +234,9 @@
     item.status = 'sending'; item.error = ''; draw();
     try {
       const c = await client();
-      const { data, error } = await c.rpc('send_message', { gid: item.gid, cid: item.cid, msg: item.body, attached: item.cards });
+      const args = { gid: item.gid, cid: item.cid, msg: item.body, attached: item.cards };
+      if (item.reply) args.reply = item.reply; // left out otherwise, so sending works before 013_chat_reply.sql
+      const { data, error } = await c.rpc('send_message', args);
       if (error) throw error;
       const row = Array.isArray(data) ? data[0] : data;
       if (row && row.id) put(row);
@@ -284,9 +308,83 @@
     const caret = m.start + 1 + name.length + 1; input.setSelectionRange(caret, caret);
     chat.mention = null; chat.mentionBox.hidden = true; chat.sendBtn.disabled = false; fitInput();
   }
+  // ---------- quoting ----------
+  function findMessage(id) { return chat.messages.get(Number(id)) || chat.quoted.get(Number(id)) || null; }
+  // One line that stands for a message in a quote.
+  function snippet(msg) {
+    if (!msg) return '…';
+    if (msg.deleted_at) return '削除されたメッセージ';
+    const text = withoutCardLinks(msg.body).replace(/\s+/g, ' ').trim();
+    if (text) return text.length > 60 ? text.slice(0, 60) + '…' : text;
+    if (/[?&]deck=/.test(msg.body || '')) return 'デッキを共有しました';
+    if (/[?&]trade=/.test(msg.body || '')) return '受け渡しの提案';
+    const n = (msg.cards || []).length;
+    return n ? `カード${n}枚` : '…';
+  }
+  function quoteBox(id, onClick) {
+    const original = findMessage(id);
+    const box = el(onClick ? 'button' : 'div', 'chat-quote');
+    if (onClick) { box.type = 'button'; box.addEventListener('click', onClick); box.setAttribute('aria-label', '引用元のメッセージへ移動'); }
+    box.append(el('span', 'chat-quote-name', original ? nameOf(original.sender_id) : 'メッセージ'), el('span', 'chat-quote-text', snippet(original)));
+    if (original && original.deleted_at) box.classList.add('is-removed');
+    return box;
+  }
+  function startReply(msg) {
+    chat.reply = msg.id; chat.openActions = null;
+    draw({ composer: true });
+    chat.input.focus();
+  }
+  // Scrolls to a message, loading older pages until it is there.
+  async function jumpTo(id) {
+    id = Number(id);
+    let tries = 0;
+    while (chat && !chat.messages.has(id) && chat.hasMore && tries++ < 40) {
+      const before = chat.messages.size;
+      await loadOlder();
+      if (!chat || chat.messages.size === before) break;
+    }
+    if (!chat || !chat.list) return;
+    const node = chat.list.querySelector(`[data-id="${id}"]`);
+    if (!node) { chat.notice = '引用元のメッセージが見つかりませんでした。'; draw(); return; }
+    node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    node.classList.remove('chat-flash'); void node.offsetWidth; node.classList.add('chat-flash');
+    setTimeout(() => node.classList.remove('chat-flash'), 1600);
+  }
+  // Phones: slide a message to the left (as in LINE) to quote it.
+  function swipeToReply(row, msg) {
+    let x0 = 0, y0 = 0, dx = 0, mode = '';
+    row.addEventListener('touchstart', e => {
+      if (e.touches.length !== 1) return;
+      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; mode = '';
+    }, { passive: true });
+    row.addEventListener('touchmove', e => {
+      if (mode === 'scroll') return;
+      const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+      if (!mode) {
+        if (Math.abs(mx) < 10 && Math.abs(my) < 10) return;
+        mode = mx < 0 && Math.abs(mx) > Math.abs(my) * 1.5 ? 'swipe' : 'scroll';
+        if (mode === 'scroll') return;
+      }
+      e.preventDefault();
+      dx = Math.max(-80, Math.min(0, mx));
+      row.style.transform = `translateX(${dx}px)`;
+      row.classList.add('is-swiping');
+      row.classList.toggle('is-ready', dx <= -55);
+    }, { passive: false });
+    const end = () => {
+      if (mode !== 'swipe') return;
+      const go = dx <= -55;
+      mode = ''; row.style.transform = ''; row.classList.remove('is-swiping', 'is-ready');
+      if (go) { if (navigator.vibrate) navigator.vibrate(10); startReply(msg); }
+    };
+    row.addEventListener('touchend', end);
+    row.addEventListener('touchcancel', end);
+  }
+
   function messageNode(msg, pending) {
     const mine = msg.sender_id === me;
     const row = el('div', 'chat-msg ' + (mine ? 'chat-mine' : 'chat-theirs'));
+    if (!pending) row.dataset.id = msg.id;
     if (!mine) row.append(avatarOf(msg.sender_id));
     const col = el('div', 'chat-col');
     if (!mine) col.append(el('span', 'chat-name', nameOf(msg.sender_id)));
@@ -296,6 +394,7 @@
       bubble.classList.add('chat-removed');
       bubble.textContent = msg.deleted_by === msg.sender_id ? 'メッセージの送信を取り消しました' : 'メッセージは削除されました';
     } else {
+      if (msg.reply_to) bubble.append(quoteBox(msg.reply_to, pending ? null : () => jumpTo(msg.reply_to)));
       const shownText = withoutCardLinks(msg.body);
       if (shownText) bubble.append(textNode(shownText));
       if (!mine && window.TCGMentions && isGroupChat() && window.TCGMentions.mentions(shownText, memberNames(), myName())) row.classList.add('chat-mentions-me');
@@ -329,16 +428,19 @@
     col.append(line);
 
     const canRemove = !pending && !msg.deleted_at && (mine || chat.can('delete_messages'));
-    if (canRemove) {
+    const canQuote = !pending && !msg.deleted_at && replyOn;
+    if (canQuote) swipeToReply(row, msg);
+    if (canRemove || canQuote) {
       bubble.classList.add('chat-has-actions');
       bubble.tabIndex = 0;
-      const toggle = e => { if (e.target.closest('.chat-card, .chat-make-deck, .chat-deck')) return; chat.openActions = chat.openActions === msg.id ? null : msg.id; draw(); };
+      const toggle = e => { if (e.target.closest('.chat-card, .chat-make-deck, .chat-deck, .chat-quote')) return; chat.openActions = chat.openActions === msg.id ? null : msg.id; draw(); };
       bubble.addEventListener('click', toggle);
       bubble.addEventListener('keydown', e => { if (e.key === 'Enter') toggle(e); });
       if (chat.openActions === msg.id) {
         const actions = el('div', 'chat-actions');
+        if (canQuote) actions.append(btn('引用', 'chat-action', () => startReply(msg)));
         if (msg.body) actions.append(btn('コピー', 'chat-action', () => { navigator.clipboard?.writeText(msg.body).catch(() => {}); chat.openActions = null; draw(); }));
-        actions.append(btn(mine ? '送信取消' : '削除', 'chat-action chat-action-danger', () => removeMessage(msg)));
+        if (canRemove) actions.append(btn(mine ? '送信取消' : '削除', 'chat-action chat-action-danger', () => removeMessage(msg)));
         col.append(actions);
       }
     }
@@ -373,7 +475,7 @@
       list.append(messageNode(m, null));
     }
     for (const p of pend) {
-      const fake = { id: -1, sender_id: me, body: p.body, cards: p.cards, created_at: p.created };
+      const fake = { id: -1, sender_id: me, body: p.body, cards: p.cards, reply_to: p.reply || null, created_at: p.created };
       if (dayKey(p.created) !== day) { day = dayKey(p.created); list.append(el('div', 'chat-day', dayText(p.created))); }
       list.append(messageNode(fake, p));
     }
@@ -389,6 +491,13 @@
       chat.attachRow.append(tile);
     });
     chat.attachRow.hidden = !chat.attach.length;
+    chat.replyRow.replaceChildren();
+    if (chat.reply) {
+      const box = quoteBox(chat.reply, null);
+      box.prepend(el('span', 'chat-quote-label', '引用'));
+      chat.replyRow.append(box, btn('×', 'chat-reply-cancel', () => { chat.reply = null; draw({ composer: true }); }, '引用をやめる'));
+    }
+    chat.replyRow.hidden = !chat.reply;
     const gid = chat.gid, tradeOps = chat.attach.length && window.TCGFriends ? window.TCGFriends.attachActions(gid, chat.attach.slice(), () => { if (chat && chat.gid === gid) { chat.attach = []; draw({ composer: true }); } }) : [];
     chat.tradeRow.replaceChildren(...tradeOps); chat.tradeRow.hidden = !tradeOps.length;
     chat.noticeBox.textContent = chat.notice || '';
@@ -411,6 +520,7 @@
     newPill.hidden = true;
     const composer = el('div', 'chat-composer');
     const attachRow = el('div', 'chat-attach-row'); attachRow.hidden = true;
+    const replyRow = el('div', 'chat-reply-row'); replyRow.hidden = true;
     const noticeBox = el('p', 'chat-notice'); noticeBox.hidden = true;
     const bar = el('div', 'chat-bar');
     const cardBtn = btn('', 'chat-card-btn', () => openPicker({ initial: chat.attach, owned: window.TCGFriends?.myEntries(), onDone: list => { chat.attach = list; draw({ composer: true }); chat.input.focus(); } }), 'カードを添付');
@@ -439,10 +549,10 @@
     const sendBtn = btn('送信', 'chat-send', send);
     const tradeRow = el('div', 'chat-trade-row'); tradeRow.hidden = true; // what to do with the attached cards (friends.js)
     bar.append(cardBtn, input, sendBtn);
-    composer.append(attachRow, tradeRow, noticeBox, mentionBox, bar);
+    composer.append(replyRow, attachRow, tradeRow, noticeBox, mentionBox, bar);
     root.append(status, list, newPill, composer);
     container.append(root);
-    Object.assign(chat, { root, status, list, newPill, attachRow, noticeBox, input, sendBtn, tradeRow, mentionBox });
+    Object.assign(chat, { root, status, list, newPill, attachRow, replyRow, noticeBox, input, sendBtn, tradeRow, mentionBox });
   }
 
   // ---------- card picker ----------
@@ -680,7 +790,8 @@
     if (!chat || chat.gid !== group.id) {
       close();
       chat = { gid: group.id, members: group.members || [], can: opts.can, messages: new Map(), reads: new Map(), hasMore: false,
-        loaded: false, loading: false, loadingOlder: false, error: '', notice: '', draft: '', attach: [], openActions: null, connection: 'ok' };
+        loaded: false, loading: false, loadingOlder: false, error: '', notice: '', draft: '', attach: [], openActions: null, connection: 'ok',
+        reply: null, quoted: new Map() };
       build(container); later(() => { draw({ stick: true }); takeQuote(); });
       refresh(); subscribe().catch(() => { chat && (chat.connection = 'lost'); });
       return;
