@@ -134,3 +134,35 @@ test('scanner: a secret version missing from the data is read as its card (M1㊙
   assert.deepEqual(n('RP06 R 12/93'), ['ほかのカード(DMRP06 12/93)']);
   assert.deepEqual(n('RP07 M12/M1'), []);
 });
+
+test('scanner: set and number read in different frames (23RP1 U T7/T10)', () => {
+  const idx = S.buildIndex([{ name: 'シンカゲリュウ・柳生・ドラゴン(DM23RP1 T7/T10)' }, { name: 'シンカゲリュウ・柳生・ドラゴン(DM23RP1 TF7/TF10)' },
+    { name: '天災 デドダム(DM23RP2 T7/T10)' }, { name: '月光電人オボロカゲロウ(DM26RP1 T7/T10)' }]);
+  const n = texts => S.matchAcross(idx, texts).cards.map(c => c.name);
+  // readings of a real phone screenshot of the card
+  assert.equal(S.match(idx, '7X4T7/T10 K LY').cards.length, 0);
+  assert.deepEqual(n(['23RP18UB/ K LY', '7X4T7/T10 K LY']), ['シンカゲリュウ・柳生・ドラゴン(DM23RP1 T7/T10)']);
+  assert.deepEqual(n(['DENN 1 I 23RP1U RL', 'PENN L', 'PXLA1T7/T10']), ['シンカゲリュウ・柳生・ドラゴン(DM23RP1 T7/T10)']);
+  assert.deepEqual(n(['PXLA1T7/T10', '23RP18UB/ D']), ['シンカゲリュウ・柳生・ドラゴン(DM23RP1 T7/T10)']);
+  assert.deepEqual(n(['PENN L', '7X4T7/T10']), []); // no set read
+  assert.deepEqual(n(['23RP2 R 5/', 'XT7/T10']), ['天災 デドダム(DM23RP2 T7/T10)']);
+});
+
+test('scanner: secret versions from data/secrets.json (RP14 ㊙12/㊙15)', () => {
+  const cards = [{ name: 'ファビュラス一番ドリップ(DMRP14 S8/S11)' }, { name: '爆龍皇 ダイナボルト(DMRP14 KM1/KM3)' }, { name: 'ほかのカード(DMRP13 12/15)' }];
+  const list = Array(15).fill(null); list[0] = '爆龍皇 ダイナボルト(DMRP14 KM1/KM3)'; list[11] = 'ファビュラス一番ドリップ(DMRP14 S8/S11)';
+  const idx = S.buildIndex(cards, { DMRP14: { total: 15, cards: list } });
+  const n = t => S.match(idx, t).cards.map(c => c.name);
+  for (const t of ['RP14 SR ㊙12/㊙15', 'RP14 SR 812/815', 'RP14 5R B12/B15 X', 'RP14 SR 12/15'])
+    assert.deepEqual(n(t), ['ファビュラス一番ドリップ(DMRP14 S8/S11)'], t);
+  assert.deepEqual(n('RP14 SR ㊙1/㊙15'), ['爆龍皇 ダイナボルト(DMRP14 KM1/KM3)']);
+  assert.deepEqual(n('RP13 R 12/15'), ['ほかのカード(DMRP13 12/15)']);
+  assert.deepEqual(S.buildIndex(cards).get('12/15').length, 1); // without the table nothing changes
+});
+
+test('scanner: older frames alone are not paired', () => {
+  const idx = S.buildIndex([{ name: 'シンカゲリュウ・柳生・ドラゴン(DM23RP1 T7/T10)' }]);
+  assert.equal(S.matchAcross(idx, ['23RP18UB/', '7X4T7/T10', '']).cards.length, 0);
+  assert.equal(S.matchAcross(idx, ['23RP1', 'XT7/T10', 'PENN']).cards.length, 0);
+  assert.equal(S.matchAcross(idx, ['XT7/T10', 'PENN', '23RP1 U']).cards.length, 1);
+});

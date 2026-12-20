@@ -429,6 +429,18 @@ function matchedFaceIndex(card, keywords) {
   return Math.max(0, index);
 }
 
+// 「6/76」のような番号だけの検索語は、型番の番号の頭からの一致で探す（「26/76」は出さない）。
+// 斜線の前が4文字以下なら番号とみなす（「24rp16/76」のようにセットごと打った場合はこれまで通り）。
+function isCodeNumberKeyword(keyword) {
+  return /^[^/]{1,4}\/[^/]*$/.test(keyword) && /\d/.test(keyword);
+}
+function cardNumberMatches(card, keyword) {
+  if (!card._numNorms) {
+    card._numNorms = [...String(card.name || '').matchAll(/[(（][^()（）]*?\s([^\s()（）]+)[)）]/g)].map(m => normalizeQuery(m[1]));
+  }
+  return card._numNorms.some(num => num.startsWith(keyword));
+}
+
 function matchesUnifiedSearch(card, keywords) {
 
   if (!keywords || keywords.length === 0) {
@@ -449,7 +461,8 @@ function matchesUnifiedSearch(card, keywords) {
   // 面ごとに判定するため、複数キーワードが別々の面で成立することはない。
   return (card._faces || buildCardFaces(card)).some(face => {
     const faceFields = [face.card_type, face.race, face.text, face.civilizations].map(normalizeQuery);
-    return keywords.every(keyword => cardWideMatch(keyword) || faceFields.some(field => field.includes(keyword)));
+    return keywords.every(keyword => isCodeNumberKeyword(keyword) ? cardNumberMatches(card, keyword)
+      : cardWideMatch(keyword) || faceFields.some(field => field.includes(keyword)));
   });
 }
 
@@ -1747,6 +1760,7 @@ function renderFavoriteCards() {
 
   if (keyword) {
     displayCards = displayCards.filter(card => {
+      if (isCodeNumberKeyword(keyword)) return cardNumberMatches(card, keyword);
       const nameNorm = normalizeQuery(card.name || "");
       const codeNorm = normalizeQuery(card.product_code || "");
       const raceNorm = normalizeQuery(card.race || "");
@@ -2170,6 +2184,7 @@ function renderCollectionCards() {
 
   if (keyword) {
     displayCards = displayCards.filter(card => {
+      if (isCodeNumberKeyword(keyword)) return cardNumberMatches(card, keyword);
       const nameNorm = normalizeQuery(card.name || "");
       const codeNorm = normalizeQuery(card.product_code || "");
       const raceNorm = normalizeQuery(card.race || "");
@@ -2636,7 +2651,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
       let matchesMain = true;
 
-      if (normalizedKeywords.length > 0) {
+      // 番号だけの検索語（6/76）は型番の番号の頭から一致するものだけ
+      const numberKeywords = normalizedKeywords.filter(isCodeNumberKeyword);
+      if (!numberKeywords.every(keyword => cardNumberMatches(card, keyword))) return false;
+      const wordKeywords = normalizedKeywords.filter(keyword => !isCodeNumberKeyword(keyword));
+
+      if (wordKeywords.length > 0) {
+        const normalizedKeywords = wordKeywords;
 
         // まず、同じ能力の中に
         // 全ワードがあるか確認
@@ -3281,3 +3302,18 @@ function showCollectionSwipeNote(text) {
   note.textContent = text; note.classList.add('is-shown');
   clearTimeout(note._timer); note._timer = setTimeout(() => note.classList.remove('is-shown'), 1600);
 }
+
+// 検索欄をタップしたら中の文字を全部選択する（そのまま打てば前の文字と置き換わる）。
+// iPhone は focus の直後に選択するとタップの位置にカーソルが戻るので、少し待ってから選択する。
+(() => {
+  const SEARCH_BOXES = '#search-input, #sub-search-input, #collection-search-input, #favorite-search-input, #drawer-search-input, #deck-query, .slide-sub-input';
+  document.addEventListener('focusin', event => {
+    const box = event.target;
+    if (!(box instanceof HTMLInputElement) || !box.matches(SEARCH_BOXES) || !box.value) return;
+    const selectAll = () => { if (document.activeElement === box) { try { box.setSelectionRange(0, box.value.length); } catch (e) { box.select(); } } };
+    selectAll();
+    setTimeout(selectAll, 0);
+    // the click that focused the box would put the caret back where it was tapped
+    box.addEventListener('mouseup', e => e.preventDefault(), { once: true });
+  });
+})();

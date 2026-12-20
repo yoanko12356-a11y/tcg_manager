@@ -17,8 +17,23 @@
     return m ? m[1].trim() : '';
   }
   // Index: folded number part ("12/77") -> [{ set, num, card }]
-  function buildIndex(cards) {
+  // secrets (data/secrets.json, optional): { "DMRP14": { total: 15, cards: ["official name", ...] } } —
+  // the secret versions the official list lacks; "㊙12/㊙15" is read as the card it is a version of.
+  function buildIndex(cards, secrets) {
     const byNum = new Map();
+    if (secrets && typeof secrets === 'object') {
+      const byName = new Map((cards || []).map(card => [card.name, card]));
+      for (const [code, entry] of Object.entries(secrets)) {
+        const set = fold(clean(code)), list = (entry && entry.cards) || [];
+        list.forEach((name, i) => {
+          const card = byName.get(name);
+          if (!card || !set) return;
+          const num = (i + 1) + '/' + list.length;
+          if (!byNum.has(num)) byNum.set(num, []);
+          byNum.get(num).push({ set, num, card, pre: true, secret: true });
+        });
+      }
+    }
     for (const card of cards || []) {
       const code = codeOf(card.name), space = code.indexOf(' ');
       if (space < 0) continue;
@@ -49,12 +64,16 @@
   // Newer cards print the set without "DM" and with the rarity in between ("26RP2 U 35/77" for
   // DM26RP2 35/77), so the set may be the short form and up to 3 rarity characters may sit between
   // it and the number. Returns the matched length (0 = no match); an exact neighbour counts a bit more.
-  function setBefore(before, set, sub, out) {
+  function setForms(set, sub) {
     const forms = [set];
     const short = set.replace(/^[D0]M/, ''); // the set is already folded, so DM may read 0M
     if (sub) forms.push(set + sub, short + sub); // the deck letter, when it was read, wins over the bare set
     // Short forms of 4 characters need a letter (26RP); all-digit ones (23BD5 folds to 23805) need 5.
     if (short !== set && /\d/.test(short) && (short.length >= 5 || (short.length >= 4 && /[A-Z]/.test(short)))) forms.push(short);
+    return forms;
+  }
+  function setBefore(before, set, sub, out) {
+    const forms = setForms(set, sub);
     let best = 0;
     for (const form of forms) {
       const at = before.lastIndexOf(form);
@@ -156,6 +175,34 @@
                 const len = setBefore(line.slice(0, i - k - a), h.set, h.sub);
                 if (len && (!found.has(h.card.name) || found.get(h.card.name).len < len)) found.set(h.card.name, { card: h.card, len });
               }
+            }
+          }
+        }
+      }
+    }
+    if (!found.size) return { cards: [] };
+    const best = Math.max(...[...found.values()].map(f => f.len));
+    return { cards: [...found.values()].filter(f => f.len === best).map(f => f.card) };
+  }
+  // Set and number read in different frames ("23RP18UB/" in one, "7X4T7/T10" in the next): the number
+  // of the newest frame that has one is paired with a set read anywhere in the given frames.
+  // texts: oldest first; the last one is the current frame.
+  function matchAcross(index, texts) {
+    const flat = t => String(t || '').split(/\n+/).map(l => fold(clean(l))).join('|');
+    const all = texts.map(flat).join('|'), newest = flat(texts[texts.length - 1]);
+    const found = new Map();
+    for (let n = texts.length - 1; n >= 0 && !found.size; n--) for (const line of codeLines(texts[n])) {
+      for (let i = line.indexOf('/'); i >= 0; i = line.indexOf('/', i + 1)) {
+        for (let a = 1; a <= 6 && i - a >= 0; a++) {
+          for (let b = 1; b <= 6 && i + b < line.length; b++) {
+            const num = line.slice(i - a, i + b + 1), hits = index.get(num);
+            if (!hits) continue;
+            for (const h of hits) {
+              const form = setForms(h.set, h.sub).filter(f => all.includes(f)).sort((x, y) => y.length - x.length)[0];
+              // the newest frame must hold the number or the set, so older frames alone pair nothing
+              if (!form || (n !== texts.length - 1 && !newest.includes(form))) continue;
+              const len = form.length + num.length;
+              if (!found.has(h.card.name) || found.get(h.card.name).len < len) found.set(h.card.name, { card: h.card, len });
             }
           }
         }
@@ -269,7 +316,7 @@
     }
     return false;
   }
-  const core = { buildIndex, match, codeOf, fold, clean, advise, numberSeen, guess, ADVICE };
+  const core = { buildIndex, match, matchAcross, codeOf, fold, clean, advise, numberSeen, guess, ADVICE };
   root.TCGScanCore = core;
   if (typeof module !== 'undefined' && module.exports) { module.exports = core; return; }
   if (typeof document === 'undefined') return;
@@ -300,8 +347,18 @@
     }
     return workerPromise;
   }
+  // Secret versions missing from the official list (built by tools/fetch_secrets.py); loaded once,
+  // the camera works without them.
+  let secrets = null, secretsLoading = null;
+  function loadSecrets() {
+    if (!secretsLoading) {
+      secretsLoading = fetch('./data/secrets.json').then(r => (r.ok ? r.json() : null)).catch(() => null)
+        .then(data => { if (data) { secrets = data; index = null; } });
+    }
+    return secretsLoading;
+  }
   function ensureIndex() {
-    if (!index && typeof allCards !== 'undefined' && allCards.length) index = buildIndex(allCards);
+    if (!index && typeof allCards !== 'undefined' && allCards.length) index = buildIndex(allCards, secrets);
     return index;
   }
   document.addEventListener('tcg:cards-loaded', () => { index = null; });
@@ -339,9 +396,10 @@
     const box = overlay();
     box.hidden = false; document.body.classList.add('scan-open');
     history = []; drawLog(); $('scan-result').replaceChildren();
-    recent = []; guessed.clear(); lastAdded = { name: '', at: 0, cleared: true }; misses = 0; samples = []; showTip(null); showSeen('');
+    recent = []; frames = []; guessed.clear(); lastAdded = { name: '', at: 0, cleared: true }; misses = 0; samples = []; showTip(null); showSeen('');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setStatus('この端末・ブラウザではカメラを使えません。', true); return; }
     if (!ensureIndex()) { setStatus('カードデータを読み込み中です。少し待ってから開き直してください。', true); return; }
+    loadSecrets();
     setStatus('カメラを起動しています…');
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
@@ -435,7 +493,9 @@
     const words = [];
     for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) for (const wd of l.words || []) {
       const t = String(wd.text || '').replace(/[^A-Za-z0-9/]/g, '');
-      if (t.length >= 2 && wd.confidence > 30) words.push(wd.bbox);
+      // only parts of the code count: marks such as the crown or the treasure box on the right are read
+      // as big letters ("SB", "CRI") and made the advice say "too close" or "off the frame"
+      if (t.length >= 2 && /[0-9/]/.test(t) && wd.confidence > 30) words.push(wd.bbox);
     }
     if (!words.length) return { charH: 0, edge: false };
     const hs = words.map(b => b.y1 - b.y0).sort((a, b) => a - b);
@@ -466,8 +526,16 @@
 
   // A card is added once it has been read in 2 of the last 3 frames; the same card is added again
   // only after 3 frames in a row without it (it left the frame), so holding one card still adds it once.
+  // Readings of the last frames, to pair a set and a number read in different frames. Emptied when a
+  // card is added, so the set of the card before is not paired with the number of the next one.
+  let frames = [];
   function handle(text) {
-    const { cards } = match(ensureIndex(), text);
+    let { cards } = match(ensureIndex(), text);
+    if (cards.length) frames = []; // a clear reading: older partial ones may belong to the card before
+    else {
+      frames.push(text); if (frames.length > 3) frames.shift();
+      if (frames.length > 1) cards = matchAcross(ensureIndex(), frames).cards;
+    }
     const name = cards.length === 1 ? cards[0].name : '';
     recent.push(name); if (recent.length > 3) recent.shift();
     if (lastAdded.name && !lastAdded.cleared && recent.length === 3 && recent.every(n => n !== lastAdded.name)) lastAdded.cleared = true;
@@ -478,6 +546,7 @@
     if (name === lastAdded.name && (!lastAdded.cleared || Date.now() - lastAdded.at < 1500)) return true;
     add(cards[0], 1);
     lastAdded = { name, at: Date.now(), cleared: false };
+    frames = [];
     return true;
   }
   // Several cards share the number: list them, but put first any card the rest of the reading points
@@ -592,7 +661,7 @@
     cards.slice(0, 6).forEach(card => {
       const b = el('button', 'scan-choice'); b.type = 'button';
       b.append(thumb(card), el('span', '', title(card)), el('small', '', codeOf(card.name)));
-      b.addEventListener('click', () => { box.dataset.choices = ''; guessed.clear(); add(card, 1); lastAdded = { name: card.name, at: Date.now(), cleared: false }; });
+      b.addEventListener('click', () => { box.dataset.choices = ''; guessed.clear(); frames = []; add(card, 1); lastAdded = { name: card.name, at: Date.now(), cleared: false }; });
       list.append(b);
     });
     box.append(list);
@@ -606,7 +675,7 @@
   }
 
   window.TCGScanner = { open: start, close: stop, _handle: handle, _learn: learn, _measureImage: measureImage,
-    _lastSample: () => samples[samples.length - 1], _resetTips: () => { misses = 0; samples = []; recent = []; guessed.clear(); showTip(null); },
+    _lastSample: () => samples[samples.length - 1], _resetTips: () => { misses = 0; samples = []; recent = []; frames = []; guessed.clear(); showTip(null); },
     _ocrFull: async (canvas, psm) => { const w = await getWorker(); if (psm) await w.setParameters({ tessedit_pageseg_mode: psm }); return w.recognize(canvas, {}, { text: true, blocks: true }); }, _ocr: async (canvas, psm) => { const w = await getWorker(); if (psm) await w.setParameters({ tessedit_pageseg_mode: psm }); return w.recognize(canvas); } };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('scan-overlay') && !$('scan-overlay').hidden) stop(); });
   function bind() { $('scan-open')?.addEventListener('click', start); }
