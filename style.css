@@ -2248,7 +2248,7 @@ body.deck-view-open { overflow: hidden; }
   justify-content: center;
   flex-wrap: wrap;
   gap: 8px 28px;
-  margin-top: 12px;
+  margin: 12px 0 14px;
 }
 .modal-own[hidden] { display: none; }
 .modal-own-row { text-align: center; }
