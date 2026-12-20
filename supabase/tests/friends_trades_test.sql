@@ -74,28 +74,26 @@ insert into public.user_lists (user_id, kind, data, updated_at) values
 set role authenticated; select pg_temp.login(:'A');
 select pg_temp.expect((select count(*) from public.trade_matches()) = 0, 'no matches while everything is off');
 select pg_temp.expect_fail(format('select public.member_collection(%L, %L)', :'gid', :'B'), 'collection hidden by default');
-select pg_temp.login(:'B');
-select pg_temp.expect_fail(format('select public.set_trade_enabled(%L, true)', :'gid'), 'only the creator turns it on');
-select public.set_my_trade_settings(:'gid', false, true, true);
+-- showing the collection to a group is for looking only: hand-overs follow the friends' setting
+select pg_temp.login(:'B'); select public.set_my_trade_settings(:'gid', false, false, true);
 select pg_temp.login(:'A');
-select public.set_my_trade_settings(:'gid', true, false, false);
-select pg_temp.expect((select count(*) from public.trade_matches()) = 0, 'still off for the group');
-select public.set_trade_enabled(:'gid', true);
-select pg_temp.expect((select count(*) from public.trade_matches()) = 1, 'match: only the person who accepts, other printing counts');
-select pg_temp.expect((select m->'cards' = '[{"name":"ボルシャック(DMEX1 5/9)","count":3}]' from public.trade_matches() m), 'shows the printing they hold');
 select pg_temp.expect(public.member_collection(:'gid', :'B') ? '別(DM02 1/1)', 'collection visible when allowed');
 select pg_temp.expect_fail(format('select public.member_collection(%L, %L)', :'gid', :'C'), 'not for someone who did not allow it');
--- friends + group at the same time: one row
+select pg_temp.expect((select count(*) from public.trade_matches()) = 0, 'shown to the group only: no match');
 select f->>'group_id' as dmb from jsonb_array_elements(public.my_friends()->'friends') f where f->>'user_id' = :'B' \gset
-select public.set_my_trade_settings(:'dmb', true, true, false);
-select pg_temp.login(:'B'); select public.set_my_trade_settings(:'dmb', true, true, false);
+select pg_temp.expect_fail(format('select public.propose_trade(%L, %L, %L, false, %L)', :'gid', :'B', 'give', '[{"name":"x","count":1}]'), 'friend who does not show their collection');
+select pg_temp.login(:'B'); select public.set_my_trade_settings(:'dmb', false, false, true);
 select pg_temp.login(:'A');
-select pg_temp.expect((select count(*) from public.trade_matches()) = 1 and (select m->>'dm_id' = :'dmb' and m->>'name' = 'ビー' from public.trade_matches() m), 'group and friend are merged into one');
+select pg_temp.expect((select count(*) from public.trade_matches()) = 1 and (select m->>'dm_id' = :'dmb' and m->>'name' = 'ビー' from public.trade_matches() m), 'friend who shows it: one match, though we share a group too');
+select pg_temp.expect((select m->'cards' = '[{"name":"ボルシャック(DMEX1 5/9)","count":3}]' from public.trade_matches() m), 'shows the printing they hold');
+select pg_temp.expect((select count(*) from public.groups where id = :'gid' and not trade_enabled) = 1, 'the old group switch does not matter');
 
 -- proposals
 \set cards '[{"name":"ボルシャック(DMEX1 5/9)","count":2}]'
-select pg_temp.expect_fail(format('select public.propose_trade(%L, %L, %L, false, %L)', :'gid', :'C', 'give', :'cards'), 'target does not accept');
+select pg_temp.expect_fail(format('select public.propose_trade(%L, %L, %L, false, %L)', :'gid', :'C', 'give', :'cards'), 'not a friend');
 select pg_temp.expect_fail(format('select public.propose_trade(%L, %L, %L, false, %L)', :'gid', :'B', 'exchange', :'cards'), 'exchange needs both sides');
+select pg_temp.expect_fail(format('select public.propose_trade(%L, %L, %L, true, %L)', :'gid', :'B', 'give', :'cards'), 'giving needs my own collection shown');
+select pg_temp.expect_fail(format('select public.propose_trade(%L, %L, %L, true, %L, %L)', :'gid', :'B', 'exchange', :'cards', :'cards'), 'an exchange needs both');
 select pg_temp.expect_fail(format('select public.propose_trade(%L, %L, %L, false, %L)', :'gid', :'B', 'lend', :'cards'), 'lending needs a return date');
 select pg_temp.expect_fail(format('select public.propose_trade(%L, %L, %L, false, %L)', :'gid', :'B', 'give', '[{"name":"x","count":0}]'), 'count must be positive');
 select public.propose_trade(:'gid', :'B', 'give', false, :'cards')->>'id' as t \gset
@@ -128,7 +126,17 @@ select pg_temp.expect(public.complete_trade(:'l')->>'status' = 'lent', 'lent');
 select pg_temp.expect((select count(*) from public.claim_trade_effects() e where e->>'trade_id' = :'l') = 0, 'lending does not change collections');
 select pg_temp.expect(public.return_trade(:'l')->>'status' = 'returned', 'returned');
 -- the group's creator can stop one between others; blocking closes everything
-select pg_temp.login(:'C'); select public.set_my_trade_settings(:'gid', true, false, false);
+-- makes two people friends; shows: who lets the other see their collection
+create or replace function pg_temp.befriend(a uuid, b uuid, shows uuid[]) returns uuid language plpgsql as $$
+declare gid uuid;
+begin
+  insert into public.profiles (user_id, display_name, friend_code) values (a, 'ア', public.tcg_new_friend_code()), (b, 'イ', public.tcg_new_friend_code()) on conflict do nothing;
+  insert into public.friendships (user_low, user_high, requested_by, status) values (least(a, b), greatest(a, b), a, 'accepted') on conflict (user_low, user_high) do update set status = 'accepted';
+  gid := public.tcg_open_dm(a, b);
+  update public.group_members set collection_visible = (user_id = any (shows)) where group_id = gid;
+  return gid;
+end $$;
+reset role; select pg_temp.befriend(:'C', :'B', array[:'B']::uuid[]); set role authenticated; select pg_temp.login(:'C');
 select public.propose_trade(:'gid', :'B', 'give', false, :'cards')->>'id' as s \gset
 select pg_temp.login(:'A'); select public.cancel_trade(:'s');
 select pg_temp.login(:'C'); select pg_temp.expect(public.get_trade(:'s')->>'status' = 'cancelled' and (public.get_trade(:'s')->'events'->1->>'admin')::boolean, 'creator stopped it');
