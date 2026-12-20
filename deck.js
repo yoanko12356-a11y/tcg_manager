@@ -580,8 +580,39 @@
     showFaceInfo(card, null);
     // Turning the card over also switches the name, civilization, specs and text to the side shown.
     window.TCGCardFaces?.attach(img, catalog.get(key) || card, { start: startFace || 0, onFace: i => { if (selected === key) { shownFace = i || 0; showFaceInfo(card, i); refreshFaceButton(); } } });
-    refreshQuantity();
+    refreshQuantity(); drawVersions();
     if (!dialog.open) dialog.showModal();
+  }
+  // バージョン: every printing of the card. For a card in the deck, choosing one changes its copies to that printing.
+  function drawVersions() {
+    const card = selected && catalog.get(selected), toggle = $('deck-versions-toggle'), box = $('deck-versions');
+    const list = card && window.TCGVersions ? window.TCGVersions.of(card, allCards) : [];
+    toggle.hidden = list.length < 2; box.replaceChildren();
+    if (toggle.hidden) { box.hidden = true; return; }
+    const open = toggle.getAttribute('aria-expanded') === 'true'; box.hidden = !open;
+    toggle.textContent = `バージョン変更（${list.length}種類）`;
+    if (!open) return;
+    for (const v of list) {
+      const key = C.cardKey(v), n = draft ? C.count(draft, key) : 0, on = key === selected;
+      const b = button('', 'deck-version' + (on ? ' is-on' : ''), () => chooseVersion(v), `${C.snapshot(v).product_code}に切り替える`);
+      b.setAttribute('aria-pressed', String(on));
+      const face = faceFor(v, shownFace);
+      b.append(image(face ? { name: v.name, image_url: face.image } : v, '', face ? v : null), el('span', 'deck-version-code', C.snapshot(v).product_code));
+      if (n) b.append(el('span', 'deck-version-count', `×${n}`));
+      box.append(b);
+    }
+    const now = box.querySelector('.is-on'); if (now && box.scrollTo) box.scrollTo({ left: now.offsetLeft - 40 });
+  }
+  function chooseVersion(card) {
+    const key = C.cardKey(card), from = selected, side = shownFace;
+    if (!draft || key === from) return;
+    const n = C.count(draft, from), scroll = $('deck-card-dialog').scrollTop;
+    if (n) {
+      try { C.switchVersion(draft, from, card, faceFor(card, C.faceOf(draft, from)?.index)); }
+      catch (e) { feedback(e.message, true); return; }
+      renderEditor(); feedback(`${n}枚を ${C.snapshot(card).product_code} に変えました。`);
+    }
+    showCard(key, side); $('deck-card-dialog').scrollTop = scroll;
   }
   // 「この面をデッキに表示」: for a double-sided card in the deck, while another side than the deck's is showing.
   function refreshFaceButton() {
@@ -813,7 +844,7 @@
       $('deck-search-count').textContent = '範囲を確認してください'; results.append(el('p','deck-search-empty','下限が上限を超えています。')); return;
     }
     let filtered = allCards.filter(card => matchesCardSearchFilters(card, f)).sort(byId);
-    if ($('deck-unique').checked) { const seen = new Set(); filtered = filtered.filter(card => { const name = C.title(card); if (seen.has(name)) return false; seen.add(name); return true; }); }
+    if ($('deck-unique').checked && window.TCGVersions) filtered = window.TCGVersions.unique(filtered, allCards); // the oldest ordinary printing
     filtered = (SEARCH_SORTS[$('deck-search-sort').value] || SEARCH_SORTS['release-new'])(filtered);
     $('deck-search-count').textContent = `${filtered.length.toLocaleString()}件`;
     if (!filtered.length) results.append(el('p', 'deck-search-empty', '一致するカードがありません。'));
@@ -884,6 +915,7 @@
     $('deck-card-dialog').addEventListener('close', () => { selected = null; });
     $('deck-card-dialog').addEventListener('click', e => { if (e.target === $('deck-card-dialog')) { const r = e.target.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDialog(); } });
     $('deck-use-face').addEventListener('click', applyShownFace);
+    $('deck-versions-toggle').addEventListener('click', () => { $('deck-versions-toggle').setAttribute('aria-expanded', String($('deck-versions-toggle').getAttribute('aria-expanded') !== 'true')); drawVersions(); });
     $('deck-quantity-minus').addEventListener('click', () => changeQuantity(C.count(draft, selected) - 1));
     $('deck-quantity-plus').addEventListener('click', () => changeQuantity(C.count(draft, selected) + 1));
     $('deck-quantity').addEventListener('change', e => changeQuantity(e.target.value === '' ? NaN : Number(e.target.value)));

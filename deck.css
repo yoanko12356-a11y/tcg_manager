@@ -441,3 +441,20 @@ body.deck-touch-dragging { -webkit-user-select: none; user-select: none; }
 .deck-card-dialog .deck-use-face[hidden] { display: none; }
 .deck-zone-head[data-zone="main"] { margin-top: 0; padding-top: 0; border-top: 0; }
 .deck-zone-empty { grid-column: 1 / -1; margin: 4px 0 10px; font-size: 13px; color: #64748b; }
+/* カード詳細：バージョン（同じカードの別の型番）の切り替え */
+.deck-card-dialog .deck-versions-toggle { display: block; margin: 8px auto 4px; padding: 7px 14px; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; color: #334155; font-size: 13px; font-weight: 700; }
+.deck-card-dialog .deck-versions-toggle[hidden], .deck-versions[hidden] { display: none; }
+.deck-card-dialog .deck-versions-toggle::after { content: ' ▼'; font-size: 10px; }
+.deck-card-dialog .deck-versions-toggle[aria-expanded="true"]::after { content: ' ▲'; }
+.deck-versions { position: relative; display: flex; gap: 8px; overflow-x: auto; max-width: 100%; padding: 6px 4px 10px; scrollbar-width: thin; overscroll-behavior-x: contain; }
+.deck-card-dialog .deck-version { position: relative; flex: 0 0 74px; min-width: 0; padding: 3px; border: 2px solid transparent; border-radius: 8px; background: none; font: inherit; text-align: center; }
+.deck-card-dialog .deck-version.is-on { border-color: #0e7490; background: #e3f2f8; }
+.deck-version img { display: block; width: 100%; aspect-ratio: 5 / 7; object-fit: contain; border-radius: 4px; background: #f1f5f9; }
+.deck-version-code { display: block; margin-top: 3px; font-size: 10px; line-height: 1.25; color: #475569; overflow-wrap: anywhere; }
+.deck-version-count { position: absolute; top: 6px; right: 6px; padding: 0 6px; border-radius: 999px; background: #0f3443; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; }
+.deck-card-dialog .deck-versions-toggle { white-space: nowrap; }
+@media (min-width:769px) {
+  .deck-card-dialog .deck-versions-toggle { padding: 7px 10px; font-size: 12px; }
+  .deck-card-dialog .deck-dialog-media { max-height: calc(84vh - 40px); overflow-y: auto; scrollbar-width: thin; }
+  .deck-card-dialog .deck-dialog-media > * { flex-shrink: 0; }
+}

@@ -118,6 +118,21 @@
     const key = cardKey(card);
     if (count(deck, key)) deck.cardSnapshots[key] = withFace(snapshot(card), face);
   }
+  // Another printing of the same card: every copy of fromKey becomes `card`, in the same place.
+  // Hero, its note and the side shown go along (faceOn: the same side of the new printing, or null).
+  function switchVersion(deck, fromKey, card, faceOn) {
+    const key = cardKey(card);
+    if (key === fromKey || !count(deck, fromKey)) return;
+    if (title(deck.cardSnapshots[fromKey]) !== title(card)) throw new Error('別のカードには切り替えられません。');
+    const had = count(deck, key), list = heroes(deck);
+    if (!had) deck.cardSnapshots[key] = withFace(snapshot(card), faceOn);
+    deck.cards.forEach(c => { if (c.cardKey === fromKey) c.cardKey = key; });
+    delete deck.cardSnapshots[fromKey];
+    if (list.includes(fromKey)) { deck.heroCardKeys = [...new Set(list.map(k => (k === fromKey ? key : k)))]; syncCover(deck); }
+    if (deck.heroNotes && deck.heroNotes[fromKey]) {
+      const notes = { ...deck.heroNotes }; if (!notes[key]) notes[key] = notes[fromKey]; delete notes[fromKey]; deck.heroNotes = notes;
+    }
+  }
   // Name to show for a card of the deck: the side's own name, or the card's.
   function shownTitle(snap) { return (snap && snap.face && snap.face_name) || title(snap || {}); }
   function remove(deck, copyId) {
@@ -287,5 +302,5 @@
     return parts.join('、');
   }
 
-  return { STORAGE_KEY, id, cardKey, title, cost, snapshot, create, clone, count, add, faceOf, setFace, shownTitle, remove, setQuantity, orderedCopies, heroes, isHero, toggleHero, ZONES, zoneOfTypes, setTypeLookup, zoneOf, zoneCopies, zones, setLimits, addProblem, deckSize, saveProblem, ruleIssues, CONCEPT_MAX, NOTE_MAX, concept, setConcept, heroNote, setHeroNote, status, cover, validate, read, write, merge, changes, describeChange };
+  return { STORAGE_KEY, id, cardKey, title, cost, snapshot, create, clone, count, add, faceOf, setFace, shownTitle, switchVersion, remove, setQuantity, orderedCopies, heroes, isHero, toggleHero, ZONES, zoneOfTypes, setTypeLookup, zoneOf, zoneCopies, zones, setLimits, addProblem, deckSize, saveProblem, ruleIssues, CONCEPT_MAX, NOTE_MAX, concept, setConcept, heroNote, setHeroNote, status, cover, validate, read, write, merge, changes, describeChange };
 });

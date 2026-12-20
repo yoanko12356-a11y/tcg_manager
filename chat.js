@@ -501,8 +501,9 @@
       const active = f.normalizedKeywords.length || f.slideConditions.length || f.selectedCivs.length || [f.costMin, f.costMax, f.powerMin, f.powerMax].some(n => !Number.isNaN(n));
       if (!active && !ownedOnly.checked) { info.textContent = `キーワードや文明で探して、カードを選んでください（最大${max}種類）。`; return; }
       let hits = allCards.filter(card => (!ownedOnly.checked || owned.has(card.name)) && matchesCardSearchFilters(card, f)).sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+      if (unique.checked && !ownedOnly.checked) hits = window.TCGVersions.unique(hits, allCards);
       const seen = new Set();
-      hits = hits.filter(card => { const k = unique.checked && !ownedOnly.checked ? (window.TCGDeckCore ? window.TCGDeckCore.title(card) : card.name) : cardInfo(card).key; if (seen.has(k)) return false; seen.add(k); return true; });
+      hits = hits.filter(card => { const k = cardInfo(card).key; if (seen.has(k)) return false; seen.add(k); return true; });
       info.textContent = hits.length ? `${hits.length.toLocaleString()}件` : '一致するカードがありません。';
       // limit: how many are shown, kept when a pick redraws the list
       window.TCGEndless.fill(grid, hits, card => { const ci = cardInfo(card); return pickTile(ci, picked.some(p => p.key === ci.key)); }, { shown: limit, count: n => { limit = n; } });

@@ -578,16 +578,7 @@ const uniqueCheckbox = document.getElementById('uniqueModeCheckbox');
   let displayCards = filtered; 
   
   if (isUniqueMode) {
-    const seenNames = new Set();
-    displayCards = filtered.filter(card => {
-      if (!card.name) return false;
-      let baseName = card.name.split(/[(（]/)[0].trim();
-      if (seenNames.has(baseName)) {
-        return false; 
-      }
-      seenNames.add(baseName);
-      return true;
-    });
+    displayCards = window.TCGVersions.unique(filtered, allCards); // 一番古い通常版を代表にする
   }
 
 // ▼▼▼ 並び替え（ソート）処理の更新 ▼▼▼
@@ -2752,14 +2743,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let displayCards = filtered;
     if (isUniqueMode) {
-      const seenNames = new Set();
-      displayCards = filtered.filter(card => {
-        if (!card.name) return false;
-        let baseName = card.name.split(/[(（]/)[0].trim();
-        if (seenNames.has(baseName)) return false;
-        seenNames.add(baseName);
-        return true;
-      });
+      displayCards = window.TCGVersions.unique(filtered, allCards); // 一番古い通常版を代表にする
     }
 
     // 並び替え（ソート）処理
