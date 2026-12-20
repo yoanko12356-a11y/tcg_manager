@@ -603,6 +603,24 @@
     }
     const now = box.querySelector('.is-on'); if (now && box.scrollTo) box.scrollTo({ left: now.offsetLeft - 40 });
   }
+  // 「このバージョンに合わせる」: for a deck that holds other printings of the card being shown.
+  function otherVersions() {
+    const card = draft && selected && resolved(selected); if (!card) return [];
+    const name = C.title(card);
+    return [...new Set(draft.cards.map(c => c.cardKey))].filter(k => k !== selected && C.title(draft.cardSnapshots[k]) === name);
+  }
+  function refreshAlign() {
+    const n = otherVersions().reduce((sum, k) => sum + C.count(draft, k), 0), b = $('deck-align-version');
+    b.hidden = !n; b.textContent = `別バージョンの${n}枚もこのバージョンに合わせる`;
+  }
+  function alignVersions() {
+    const keys = otherVersions(), card = keys.length && resolved(selected); if (!card) return;
+    const face = C.faceOf(draft, selected)?.index || shownFace;
+    try { keys.forEach(k => C.switchVersion(draft, k, card, faceFor(card, face))); }
+    catch (e) { feedback(e.message, true); return; }
+    renderEditor(); refreshQuantity(); drawVersions();
+    feedback(`${C.title(card)}${C.count(draft, selected)}枚を全部 ${C.snapshot(card).product_code} にしました。`);
+  }
   function chooseVersion(card) {
     const key = C.cardKey(card), from = selected, side = shownFace;
     if (!draft || key === from) return;
@@ -656,7 +674,7 @@
     $('deck-set-cover').textContent = active ? '★' : '☆';
     $('deck-set-cover').title = n === 0 ? 'デッキに採用すると主役に設定できます' : active ? '主役から外す' : '主役に設定';
     $('deck-set-cover').setAttribute('aria-pressed', String(active));
-    refreshFaceButton(); refreshOwned();
+    refreshFaceButton(); refreshAlign(); refreshOwned();
   }
   // Collection/favorite live in app.js (keyed by full card name). They are absent in the minimal test host.
   function ownedStores() {
@@ -915,6 +933,7 @@
     $('deck-card-dialog').addEventListener('close', () => { selected = null; });
     $('deck-card-dialog').addEventListener('click', e => { if (e.target === $('deck-card-dialog')) { const r = e.target.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDialog(); } });
     $('deck-use-face').addEventListener('click', applyShownFace);
+    $('deck-align-version').addEventListener('click', alignVersions);
     $('deck-versions-toggle').addEventListener('click', () => { $('deck-versions-toggle').setAttribute('aria-expanded', String($('deck-versions-toggle').getAttribute('aria-expanded') !== 'true')); drawVersions(); });
     $('deck-quantity-minus').addEventListener('click', () => changeQuantity(C.count(draft, selected) - 1));
     $('deck-quantity-plus').addEventListener('click', () => changeQuantity(C.count(draft, selected) + 1));
