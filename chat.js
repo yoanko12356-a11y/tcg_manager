@@ -799,6 +799,8 @@
     chat.attach = [...chat.attach, ...q.cards.filter(i => !have.has(i.key))].slice(0, MAX_CARDS);
     draw({ composer: true });
   }
+  // What was being written when a chat was left, until it is opened again (not kept after closing the site).
+  const drafts = new Map();
   function mount(container, group, opts) {
     if (!me) return;
     if (!chat || chat.gid !== group.id) {
@@ -806,7 +808,8 @@
       chat = { gid: group.id, members: group.members || [], can: opts.can, messages: new Map(), reads: new Map(), hasMore: false,
         loaded: false, loading: false, loadingOlder: false, error: '', notice: '', draft: '', attach: [], openActions: null, connection: 'ok',
         reply: null, quoted: new Map() };
-      build(container); later(() => { draw({ stick: true }); takeQuote(); });
+      Object.assign(chat, drafts.get(group.id)); drafts.delete(group.id);
+      build(container); later(() => { draw({ stick: true, composer: true }); takeQuote(); });
       refresh(); subscribe().catch(() => { chat && (chat.connection = 'lost'); });
       return;
     }
@@ -823,6 +826,7 @@
   // The group screen attaches the container after mount() returns, so draw once it is on the page.
   function later(fn) { (window.requestAnimationFrame || setTimeout)(fn); }
   function close() {
+    if (chat && (chat.draft || chat.attach.length || chat.reply)) drafts.set(chat.gid, { draft: chat.draft, attach: chat.attach, reply: chat.reply });
     if (chat && chat.channel && chat.channelClient) chat.channelClient.removeChannel(chat.channel);
     chat = null;
   }
@@ -830,7 +834,7 @@
   document.addEventListener('tcg:auth', e => {
     const id = e.detail && e.detail.user ? e.detail.user.id : null;
     if (id === me) return;
-    close(); unwatch(); me = id;
+    close(); drafts.clear(); unwatch(); me = id;
     if (me) { refreshUnread(); watch().catch(() => {}); }
   });
   document.addEventListener('visibilitychange', () => {

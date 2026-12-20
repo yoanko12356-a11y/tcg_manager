@@ -498,6 +498,12 @@
   // A new message moves its chat to the top of the list.
   document.addEventListener('tcg:unread', () => { if (user && !currentId && document.body.classList.contains('group-mode')) render(); });
 
+  // The トーク icon always goes to the list, also from inside a chat.
+  document.querySelectorAll('[data-tab="group"]').forEach(b => b.addEventListener('click', () => {
+    if (!currentId) return;
+    currentId = null; menuOpen = false; render(); window.scrollTo(0, 0);
+  }));
+
   captureInviteLink();
   if (pendingCode() && document.readyState !== 'loading') resumeInvite();
   else if (pendingCode()) document.addEventListener('DOMContentLoaded', resumeInvite, { once: true });
