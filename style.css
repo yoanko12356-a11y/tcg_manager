@@ -2580,3 +2580,4 @@ button.chat-quote { cursor: pointer; }
   font-size: 13px; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,.2); white-space: nowrap;
 }
 .pull-reload.on { opacity: .95; margin-top: env(safe-area-inset-top, 0px); }
+.suggest-pick img.suggest-pick-open { cursor: pointer; }

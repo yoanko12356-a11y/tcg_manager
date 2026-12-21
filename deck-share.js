@@ -629,11 +629,22 @@
   function openSuggestedCard(item) {
     const ui = UI();
     if (ui && ui.current() && ui.hasCard && ui.hasCard(item.key)) { ui.showCard(item.key); return; }
+    openCardInfo(item);
+  }
+  // The card detail (it is placed above any open dialog). item: { key, name, code, image }
+  function openCardInfo(item) {
     const card = typeof allCards !== 'undefined' && allCards.find(c => C().cardKey(c) === item.key);
     if (typeof openCardModal !== 'function') return;
     const snap = card ? C().snapshot(card) : {};
     openCardModal({ image: (card && (card.image_url || card.image || card.img)) || item.image || '', name: card ? card.name : item.name,
       code: snap.product_code || item.code || '', price: '¥—', cardData: card || { name: item.name, image_url: item.image } });
+  }
+  // Pictures in the suggestion form open the card detail when tapped.
+  function tapToOpen(img, item) {
+    img.classList.add('suggest-pick-open'); img.tabIndex = 0; img.setAttribute('role', 'button');
+    img.setAttribute('aria-label', `${item.name || 'カード'}の詳細`);
+    img.addEventListener('click', () => openCardInfo(item));
+    img.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCardInfo(item); } });
   }
   function cardThumb(item, tag) {
     const box = btn('', 'suggest-card', () => openSuggestedCard(item), `${item.name || 'カード'}の詳細`);
@@ -882,6 +893,7 @@
     [...counts].forEach(([key, n]) => {
       const snap = snaps[key] || {}; const tile = el('div', 'suggest-pick');
       const img = el('img'); img.alt = ''; img.loading = 'lazy'; if (snap.image_url) img.src = snap.image_url;
+      tapToOpen(img, { key, name: snap.name, code: snap.product_code, image: snap.image_url });
       tile.append(img, el('span', 'suggest-name', C().shownTitle(snap)), stepper(() => outs.get(key)?.count || 0, v => {
         if (v) outs.set(key, { key, count: v, name: snap.name, code: snap.product_code, image: snap.image_url }); else outs.delete(key);
       }, n));
@@ -900,6 +912,7 @@
       inGrid.replaceChildren();
       ins.forEach((v, key) => {
         const tile = el('div', 'suggest-pick'); const img = el('img'); img.alt = ''; if (v.info.image) img.src = v.info.image;
+        tapToOpen(img, v.info);
         tile.append(img, el('span', 'suggest-name', v.info.name), stepper(() => v.count, n => { v.count = n; if (!n) { ins.delete(key); drawIns(); } }, 99));
         inGrid.append(tile);
       });
