@@ -41,7 +41,7 @@
     else img.classList.add('deck-image-missing');
     img.addEventListener('error', () => {
       if (fallback) { img.src = fallback.image_url || ''; img.dataset.front = '1'; return; }
-      img.removeAttribute('src'); img.classList.add('deck-image-missing');
+      img.src = CARD_BACK; img.classList.add('deck-image-missing'); // tap to try again (image-retry.js)
     }, { once: true });
     return img;
   }
