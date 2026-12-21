@@ -2570,10 +2570,11 @@ button.chat-quote { cursor: pointer; }
 .chat-cards { display: flex; flex-wrap: wrap; gap: 6px; width: auto; max-width: 266px; }
 .chat-cards .chat-card { flex: 0 0 62px; width: 62px; }
 
-/* Card pictures: the card back shows while a picture loads, and stays if it could not be loaded
+/* Card pictures: the card back shows while a picture waits or loads, and stays if it could not be loaded
    (tap it to try again, see image-retry.js). */
-html img[src*="dm.takaratomy.co.jp"]:not(.img-ready), html img.img-failed, html img.deck-image-missing {
+html img[src*="dm.takaratomy.co.jp"]:not(.img-ready), html img.img-queued, html img.img-failed, html img.deck-image-missing {
   background: #cbd5e1 url(images/card-back.jpg) center / contain no-repeat;
 }
 html img.img-failed, html img.deck-image-missing { cursor: pointer; aspect-ratio: 63/88; }
+html img.img-queued { aspect-ratio: 63/88; }
 .card-item img { aspect-ratio: auto 63/88; }
