@@ -2570,11 +2570,17 @@ button.chat-quote { cursor: pointer; }
 .chat-cards { display: flex; flex-wrap: wrap; gap: 6px; width: auto; max-width: 266px; }
 .chat-cards .chat-card { flex: 0 0 62px; width: 62px; }
 
-/* Card pictures: the card back shows while a picture waits or loads, and stays if it could not be loaded
-   (tap it to try again, see image-retry.js). */
-html img[src*="dm.takaratomy.co.jp"]:not(.img-ready), html img.img-queued, html img.img-failed, html img.deck-image-missing {
+/* Card pictures: the card back shows while a picture loads, and stays if it could not be loaded
+   (pull the screen down from the top to try again, see image-retry.js). */
+html img[src*="dm.takaratomy.co.jp"]:not(.img-ready), html img.img-failed, html img.deck-image-missing {
   background: #cbd5e1 url(images/card-back.jpg) center / contain no-repeat;
 }
-html img.img-failed, html img.deck-image-missing { cursor: pointer; aspect-ratio: 63/88; }
-html img.img-queued { aspect-ratio: 63/88; }
+html img.img-failed, html img.deck-image-missing { aspect-ratio: 63/88; }
 .card-item img { aspect-ratio: auto 63/88; }
+.pull-reload {
+  position: fixed; top: 0; left: 50%; z-index: 3000; pointer-events: none;
+  transform: translate(-50%, -50px); opacity: 0; transition: opacity .15s;
+  padding: 8px 14px; border-radius: 999px; background: #1f2937; color: #fff;
+  font-size: 13px; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,.2); white-space: nowrap;
+}
+.pull-reload.on { opacity: .95; margin-top: env(safe-area-inset-top, 0px); }
