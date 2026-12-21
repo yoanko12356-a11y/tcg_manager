@@ -71,20 +71,21 @@
     if (typeof allCards === 'undefined' || !window.TCGDeckCore) return null;
     return allCards.find(c => window.TCGDeckCore.cardKey(c) === info.key) || null;
   }
-  function openCard(info) {
+  function openCard(info, actions) {
     const card = findCard(info);
     if (!card || typeof openCardModal !== 'function') return;
     // The detail screen takes the same shape as the search results (image / code / price / cardData).
     const snap = window.TCGDeckCore ? window.TCGDeckCore.snapshot(card) : {};
-    openCardModal({ image: card.image_url || card.image || card.img || info.image || '', name: card.name, code: snap.product_code || info.code || '', price: '¥—', cardData: card });
+    openCardModal({ image: card.image_url || card.image || card.img || info.image || '', name: card.name, code: snap.product_code || info.code || '', price: '¥—', cardData: card, actions });
   }
   function makeDeck(infos) {
     const cards = infos.map(findCard).filter(Boolean);
     if (!cards.length) { window.alert('カードの情報を読み込めませんでした。少し待ってからもう一度押してください。'); return; }
     window.TCGDeckUI.createDeckWith(cards);
   }
-  function cardTile(info, extra) {
-    const tile = btn('', 'chat-card', () => openCard(info), `${info.name || 'カード'}の詳細`);
+  // actions(): buttons to show in the card's detail.
+  function cardTile(info, extra, actions) {
+    const tile = btn('', 'chat-card', () => openCard(info, actions && actions()), `${info.name || 'カード'}の詳細`);
     const img = el('img'); img.alt = ''; img.loading = 'lazy';
     if (info.image) img.src = info.image; else img.classList.add('chat-card-noimage');
     img.addEventListener('error', () => { img.removeAttribute('src'); img.classList.add('chat-card-noimage'); }, { once: true });
@@ -381,6 +382,29 @@
     row.addEventListener('touchcancel', end);
   }
 
+  // What can be done with a card posted in the chat. Shown in the card's detail, so messages stay short.
+  function cardActions(msg, info) {
+    const list = [], theirs = msg.sender_id !== me && memberOf(msg.sender_id), card = findCard(info), full = (card && card.name) || info.name;
+    if (theirs && !theirs.left_at && msg.id > 0) {
+      list.push({ label: 'これ欲しい', main: true, run: () => wantCard(msg, info) });
+      const offer = window.TCGFriends && window.TCGFriends.askFor(chat.gid, msg.sender_id, full);
+      if (offer) list.push({ label: '譲渡を提案', run: offer });
+    }
+    if (window.TCGDeckUI && window.TCGDeckUI.createDeckWith) {
+      list.push({ label: 'このカードでデッキを作る', run: () => makeDeck([info]) });
+      if (msg.cards.length > 1) list.push({ label: `貼ってある${msg.cards.length}種でデッキを作る`, run: () => makeDeck(msg.cards) });
+    }
+    return list;
+  }
+  // Writes 「…」これ欲しい！ as an answer to that message; the person sends it themselves.
+  function wantCard(msg, info) {
+    if (!chat || !chat.messages.has(Number(msg.id))) return;
+    const text = `「${info.name}」これ欲しい！`;
+    const to = !replyOn && isGroupChat() ? `@${nameOf(msg.sender_id)} ` : '';
+    chat.draft = [chat.draft.trim(), to + text].filter(Boolean).join('\n');
+    if (replyOn) chat.reply = msg.id;
+    draw({ composer: true }); chat.input.focus();
+  }
   function messageNode(msg, pending) {
     const mine = msg.sender_id === me;
     const row = el('div', 'chat-msg ' + (mine ? 'chat-mine' : 'chat-theirs'));
@@ -406,12 +430,8 @@
       if (tradeId && window.TCGFriends) bubble.append(window.TCGFriends.chatPreview(tradeId));
       if (msg.cards && msg.cards.length) {
         const cards = el('div', 'chat-cards');
-        msg.cards.forEach(info => cards.append(cardTile(info)));
+        msg.cards.forEach(info => cards.append(cardTile(info, null, () => cardActions(msg, info))));
         bubble.append(cards);
-        if (window.TCGDeckUI && window.TCGDeckUI.createDeckWith) {
-          const label = msg.cards.length > 1 ? 'このカードたちでデッキを作る' : 'このカードでデッキを作る';
-          bubble.append(btn(label, 'chat-make-deck', () => makeDeck(msg.cards)));
-        }
       }
     }
     const meta = el('div', 'chat-meta');
@@ -433,7 +453,7 @@
     if (canRemove || canQuote) {
       bubble.classList.add('chat-has-actions');
       bubble.tabIndex = 0;
-      const toggle = e => { if (e.target.closest('.chat-card, .chat-make-deck, .chat-deck, .chat-quote')) return; chat.openActions = chat.openActions === msg.id ? null : msg.id; draw(); };
+      const toggle = e => { if (e.target.closest('.chat-card, .chat-deck, .chat-quote')) return; chat.openActions = chat.openActions === msg.id ? null : msg.id; draw(); };
       bubble.addEventListener('click', toggle);
       bubble.addEventListener('keydown', e => { if (e.key === 'Enter') toggle(e); });
       if (chat.openActions === msg.id) {
@@ -455,6 +475,14 @@
   }
   function activeCount() { return chat.members.filter(m => !m.left_at).length; }
 
+  // Puts the messages in the list. Those that look the same as before stay untouched, so a read mark or a
+  // new message does not make cards and decks further up blink or jump.
+  function place(list, next) {
+    const old = new Map([...list.children].map(node => [node._sig, node])), keep = next.map(node => old.get(node._sig) || node), stay = new Set(keep);
+    [...list.children].forEach(node => { if (!stay.has(node)) node.remove(); });
+    let at = list.firstChild;
+    keep.forEach(node => { if (node === at) at = at.nextSibling; else list.insertBefore(node, at); });
+  }
   function draw(opts = {}) {
     if (!chat || !chat.root || !chat.root.isConnected) return;
     const list = chat.list, keep = !opts.stick && list ? list.scrollHeight - list.scrollTop : null, atBottom = nearBottom();
@@ -465,22 +493,25 @@
     chat.status.hidden = !chat.status.childNodes.length;
 
     // messages
-    list.replaceChildren();
-    if (chat.hasMore) list.append(btn(chat.loadingOlder ? '読み込み中…' : '以前のメッセージを表示', 'chat-older', loadOlder));
+    const back = window.TCGKeepImages?.(list); // loaded pictures stay, so nothing blinks
+    const next = [], add = (key, node) => { node._sig = key + node.outerHTML; next.push(node); };
+    if (chat.hasMore) add('more', btn(chat.loadingOlder ? '読み込み中…' : '以前のメッセージを表示', 'chat-older', loadOlder));
     const hide = hidesSuggestions(chat.gid), msgs = sorted().filter(m => !hide || !isSuggestion(m.body)), pend = outbox.filter(o => o.gid === chat.gid && o.owner === me);
-    if (!msgs.length && !pend.length) list.append(el('p', 'chat-empty', chat.loading ? '読み込み中…' : chat.loaded ? 'まだメッセージがありません。最初のメッセージを送ってみましょう。' : ''));
+    if (!msgs.length && !pend.length) add('', el('p', 'chat-empty', chat.loading ? '読み込み中…' : chat.loaded ? 'まだメッセージがありません。最初のメッセージを送ってみましょう。' : ''));
     let day = '';
     for (const m of msgs) {
-      if (dayKey(m.created_at) !== day) { day = dayKey(m.created_at); list.append(el('div', 'chat-day', dayText(m.created_at))); }
-      list.append(messageNode(m, null));
+      if (dayKey(m.created_at) !== day) { day = dayKey(m.created_at); add('day', el('div', 'chat-day', dayText(m.created_at))); }
+      add('m' + m.id, messageNode(m, null));
     }
     for (const p of pend) {
       const fake = { id: -1, sender_id: me, body: p.body, cards: p.cards, reply_to: p.reply || null, created_at: p.created };
-      if (dayKey(p.created) !== day) { day = dayKey(p.created); list.append(el('div', 'chat-day', dayText(p.created))); }
-      list.append(messageNode(fake, p));
+      if (dayKey(p.created) !== day) { day = dayKey(p.created); add('day', el('div', 'chat-day', dayText(p.created))); }
+      add('p' + p.cid, messageNode(fake, p));
     }
+    place(list, next);
+    back?.();
     if (opts.stick || (atBottom && keep !== null) || (opts.arrived && atBottom)) list.scrollTop = list.scrollHeight;
-    else if (keep !== null) list.scrollTop = list.scrollHeight - keep;
+    else if (keep !== null && Math.abs(list.scrollHeight - keep - list.scrollTop) > 1) list.scrollTop = list.scrollHeight - keep;
     chat.newPill.hidden = !(opts.arrived && !atBottom) && (chat.newPill.hidden || nearBottom());
 
     // composer
@@ -515,7 +546,7 @@
     const root = el('div', 'chat');
     const status = el('div', 'chat-status'); status.hidden = true;
     const list = el('div', 'chat-list'); list.setAttribute('role', 'log'); list.setAttribute('aria-live', 'polite');
-    list.addEventListener('scroll', () => { if (nearBottom()) { chat.newPill.hidden = true; markRead(); } if (list.scrollTop < 40 && chat.hasMore) loadOlder(); });
+    list.addEventListener('scroll', () => { if (list.isConnected) chat.pos = { top: list.scrollTop, end: nearBottom() }; if (nearBottom()) { chat.newPill.hidden = true; markRead(); } if (list.scrollTop < 40 && chat.hasMore) loadOlder(); });
     const newPill = btn('新着メッセージ ↓', 'chat-new-pill', () => { list.scrollTop = list.scrollHeight; newPill.hidden = true; markRead(); });
     newPill.hidden = true;
     const composer = el('div', 'chat-composer');
@@ -788,6 +819,8 @@
     chat.attach = [...chat.attach, ...q.cards.filter(i => !have.has(i.key))].slice(0, MAX_CARDS);
     draw({ composer: true });
   }
+  // What was being written when a chat was left, until it is opened again (not kept after closing the site).
+  const drafts = new Map();
   function mount(container, group, opts) {
     if (!me) return;
     if (!chat || chat.gid !== group.id) {
@@ -795,24 +828,57 @@
       chat = { gid: group.id, members: group.members || [], can: opts.can, messages: new Map(), reads: new Map(), hasMore: false,
         loaded: false, loading: false, loadingOlder: false, error: '', notice: '', draft: '', attach: [], openActions: null, connection: 'ok',
         reply: null, quoted: new Map() };
-      build(container); later(() => { draw({ stick: true }); takeQuote(); });
+      Object.assign(chat, drafts.get(group.id)); drafts.delete(group.id);
+      build(container); later(() => { draw({ stick: true, composer: true }); takeQuote(); tellViewing(); });
       refresh(); subscribe().catch(() => { chat && (chat.connection = 'lost'); });
       return;
     }
     chat.members = group.members || chat.members; chat.can = opts.can;
-    build(container); later(() => { draw({ stick: true, composer: true }); takeQuote(); });
+    // The same chat again (the group screen was redrawn): the messages move over as they are, at the same place.
+    const { root, list, pos } = chat;
+    container.append(root);
+    later(() => {
+      if (!chat || chat.list !== list) return;
+      list.scrollTop = !pos || pos.end ? list.scrollHeight : pos.top;
+      draw({ composer: true }); takeQuote();
+    });
   }
+  // While this chat is on the screen the server is told, so that its messages do not notify me (supabase/016_chat_viewing.sql).
+  let told = null, toldAt = 0, canTell = true;
+  function onScreen() {
+    if (!me || !chat || !chat.root || !chat.root.offsetParent || document.visibilityState !== 'visible') return null;
+    // On a computer the window can be visible behind another one; then notifications are still wanted.
+    if (window.matchMedia && !window.matchMedia('(pointer: coarse)').matches && !document.hasFocus()) return null;
+    return chat.gid;
+  }
+  async function tell(gid, viewing) {
+    try {
+      const c = await client(), { error } = await c.rpc('set_chat_viewing', { gid, viewing });
+      if (error && /schema cache|does not exist|PGRST202/i.test(String(error.message) + error.code)) canTell = false;
+    } catch (e) { /* counts for 40 seconds only, so nothing to repair */ }
+  }
+  function tellViewing() {
+    const now = onScreen();
+    if (!canTell || (now === told && (!now || Date.now() - toldAt < 25000))) return;
+    const before = told; told = now; toldAt = Date.now();
+    if (before && before !== now) tell(before, false);
+    if (now) tell(now, true);
+  }
+  setInterval(tellViewing, 3000);
+  ['focus', 'blur', 'pagehide'].forEach(type => window.addEventListener(type, tellViewing));
+  document.addEventListener('visibilitychange', tellViewing);
   // The group screen attaches the container after mount() returns, so draw once it is on the page.
   function later(fn) { (window.requestAnimationFrame || setTimeout)(fn); }
   function close() {
+    if (chat && (chat.draft || chat.attach.length || chat.reply)) drafts.set(chat.gid, { draft: chat.draft, attach: chat.attach, reply: chat.reply });
     if (chat && chat.channel && chat.channelClient) chat.channelClient.removeChannel(chat.channel);
-    chat = null;
+    chat = null; tellViewing();
   }
 
   document.addEventListener('tcg:auth', e => {
     const id = e.detail && e.detail.user ? e.detail.user.id : null;
     if (id === me) return;
-    close(); unwatch(); me = id;
+    close(); drafts.clear(); unwatch(); me = id; told = null;
     if (me) { refreshUnread(); watch().catch(() => {}); }
   });
   document.addEventListener('visibilitychange', () => {

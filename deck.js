@@ -118,6 +118,10 @@
     feedback(''); loadStore(); renderList();
   }
   function renderList() {
+    const back = window.TCGKeepImages?.($('deck-list-grid')); // loaded pictures stay, so nothing blinks
+    drawList(); back?.();
+  }
+  function drawList() {
     const grid = $('deck-list-grid'); grid.replaceChildren();
     if (!decks.length) {
       grid.append(el('p', 'deck-list-empty', storageError ? '保存データをご確認ください。' : 'まだデッキがありません。「＋ 新しいデッキ」から作成できます。'));
@@ -286,6 +290,10 @@
     } catch (e) { feedback('保存できませんでした。編集中の内容はそのまま残っています。' + e.message, true); }
   }
   function renderEditor() {
+    const back = window.TCGKeepImages?.($('deck-copies'));
+    drawEditor(); back?.();
+  }
+  function drawEditor() {
     if (!draft) return;
     const state = C.status(draft);
     $('deck-count').textContent = `${state.count}/${state.max}枚`;
@@ -905,6 +913,10 @@
   const SEARCH_SORTS = { 'release-new': cards => cards, 'release-old': cards => cards.slice().reverse(),
     'cost-desc': byValue('cost', true), 'cost-asc': byValue('cost', false), 'power-desc': byValue('power', true), 'power-asc': byValue('power', false) };
   function renderSearch() {
+    const back = window.TCGKeepImages?.($('deck-search-results'));
+    drawSearch(); back?.();
+  }
+  function drawSearch() {
     if (!draft) return;
     const results = $('deck-search-results'); window.TCGEndless?.stop(results); results.replaceChildren();
     if (!allCards.length) { $('deck-search-count').textContent = 'カードデータを読み込み中'; results.append(el('p', 'deck-search-empty', '読み込みが終わらない場合は、ページを再読み込みしてください。')); return; }

@@ -83,7 +83,44 @@
     UI()?.renderList?.();
     const cur = UI()?.current();
     if (cur) { drawBar(cur); drawPanel(); }
-    fixNames(); sendMissingNotes();
+    fixNames(); sendMissingNotes(); addCoDecks();
+  }
+  // Decks I was added to as a co-editor go into my deck list by themselves. One that I took off my list stays off:
+  // the account keeps a mark for deleted decks, so this is asked after the account data is in step.
+  let adding = false, askedAt = 0;
+  async function addCoDecks() {
+    const uid = user && user.id; if (!uid || adding) return;
+    adding = true; askedAt = Date.now();
+    try {
+      const waiting = () => [...shares].filter(([id, row]) => row.role === 'editor' && !UI().stored().some(d => d.id === id));
+      if (!waiting().length) return;
+      await window.TCGSync?.sync();
+      if (!user || user.id !== uid || !window.TCGSync || window.TCGSync.status().phase !== 'ok') return;
+      const list = waiting(); if (!list.length) return;
+      const c = await window.TCGCloud.client();
+      const { data, error } = await c.from('user_decks').select('deck_id,deleted').eq('user_id', uid);
+      if (error || !user || user.id !== uid) return;
+      const known = new Set((data || []).map(r => r.deck_id)), added = [];
+      for (const [id, row] of list) {
+        if (known.has(id)) continue;
+        try { if (UI().replaceStored(localFrom(row, null, id))) { setBase(id, row.version); added.push(row); } } catch (e) { /* a deck this version cannot read */ }
+      }
+      if (!added.length) return;
+      if (document.body.classList.contains('home-mode')) window.TCGHome?.render();
+      UI().feedback(added.length === 1 ? `${added[0].owner_name || 'フレンド'}さんとの共同編集デッキ「${added[0].name}」がデッキ一覧に入りました。` : `共同編集デッキが${added.length}個、デッキ一覧に入りました。`);
+    } catch (e) { /* tried again later */ } finally { adding = false; }
+  }
+  // Was I added to a deck since the last look? Asked when the site comes back or the deck list / home opens.
+  async function checkCoDecks() {
+    if (!user || adding || Date.now() - askedAt < 10000) return;
+    askedAt = Date.now(); const uid = user.id;
+    try {
+      const rows = (await rpc('my_shared_decks')) || [];
+      if (!user || user.id !== uid) return;
+      let fresh = false;
+      rows.forEach(row => { if (row.role === 'editor' && !shares.has(localIdOf(row))) { shares.set(localIdOf(row), row); fresh = true; } });
+      if (fresh) { UI()?.renderList?.(); addCoDecks(); }
+    } catch (e) { /* asked again next time */ }
   }
   // A concept or reasons saved before supabase/009 was run never reached the server: send them once.
   const resent = new Set();
@@ -339,7 +376,7 @@
     clearTimeout(live.timer); live.timer = setTimeout(autoSave, LIVE_DELAY);
   });
   document.addEventListener('tcg:deck-closed', () => stopLive());
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && live) pull(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (live) pull(); checkCoDecks(); } });
 
   function face(p, cls) {
     if (p.avatar) { const img = el('img', cls); img.src = p.avatar; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.title = p.name; return img; }
@@ -509,7 +546,7 @@
     const deck = findDeck(deckId); if (!deck) return;
     const row = shares.get(deck.id);
     const { d, body, msg } = dialog('deck-editors-dialog', '共同編集');
-    body.append(el('p', 'share-note', '選んだ人は、このデッキを一緒に編集できます。同じグループのメンバーから選べます。'));
+    body.append(el('p', 'share-note', '選んだ人は、このデッキを一緒に編集できます。相手のデッキ一覧にも自動で入ります。同じグループのメンバーから選べます。'));
     const people = new Map();
     myGroups().forEach(g => g.members.filter(m => !m.left_at && m.user_id !== user.id).forEach(m => {
       if (!people.has(m.user_id)) people.set(m.user_id, { ...m, groups: [g.name] }); else people.get(m.user_id).groups.push(g.name);
@@ -540,7 +577,7 @@
         const editing = UI().current()?.id === deck.id;
         if (editing && isLive(r)) startLive(deck.id, shares.get(deck.id), true); else if (live && live.localId === deck.id) stopLive();
         afterChange(deck);
-        if (chosen.size) body.append(el('p', 'share-note', 'デッキのリンクを相手に送ってください。開いて「編集する」を押すと、相手のデッキ一覧に入ります。'));
+        if (chosen.size) body.append(el('p', 'share-note', '相手がアプリを開くと、デッキ一覧に入ります。'));
       } catch (e) { msg(friendly(e), true); }
       save.disabled = false;
     });
@@ -723,7 +760,7 @@
       card.append(btn('閉じる', 'share-secondary', closeView));
       box.append(card); return;
     }
-    previews.set(code, Promise.resolve(row)); // the card in the chat follows what was just loaded
+    previewRows.set(code, row); previews.set(code, Promise.resolve(row)); // the card in the chat follows what was just loaded
     drawView(row);
   }
   // 「40枚＋超次元8枚」. Old rows and lists without the deck itself fall back to the stored total.
@@ -895,14 +932,11 @@
   }
 
   // ---------- chat card ----------
+  const previewRows = new Map(); // code → the deck, once loaded
   function chatPreview(code, suggestion) {
     const b = btn('', 'chat-deck', () => openView(code), suggestion ? '構築提案のデッキを開く' : '共有されたデッキを開く');
     const img = el('img'); img.alt = ''; const text = el('span', 'chat-deck-text');
-    text.append(el('strong', '', 'デッキ'), el('small', '', '読み込み中…'));
-    b.append(img, text);
-    let p = previews.get(code);
-    if (!p) { p = rpc('get_shared_deck', { deck_code: code }); previews.set(code, p); p.catch(() => previews.delete(code)); }
-    p.then(row => {
+    const fill = row => {
       if (row.cover_image) img.src = row.cover_image; else img.remove();
       text.replaceChildren(el('strong', '', row.name), el('small', '', suggestion ? 'タップでデッキを開く' : `${row.owner_name || '名前なし'}さん・${countText(row)}`));
       if (suggestion || !row.data) return;
@@ -914,6 +948,21 @@
         heroes.forEach(snap => { const h = el('img'); h.alt = C().shownTitle(snap); if (snap.image_url) h.src = snap.image_url; strip.append(h); });
         text.append(strip);
       }
+    };
+    text.append(el('strong', '', 'デッキ'), el('small', '', '読み込み中…'));
+    b.append(img, text);
+    const ready = previewRows.get(code); // seen before: drawn at once, without 「読み込み中…」
+    if (ready) { fill(ready); return b; }
+    let p = previews.get(code);
+    if (!p) { p = rpc('get_shared_deck', { deck_code: code }); previews.set(code, p); p.catch(() => previews.delete(code)); }
+    p.then(row => {
+      previewRows.set(code, row);
+      // The deck's card grows when it is filled in: the messages on screen stay where they are.
+      const list = b.closest('.chat-list'), end = list && list.scrollHeight - list.scrollTop - list.clientHeight, before = b.offsetHeight, html = b.outerHTML, msg = b.closest('.chat-msg');
+      const above = list && b.getBoundingClientRect().top < list.getBoundingClientRect().top;
+      fill(row);
+      if (msg && msg._sig) msg._sig = msg._sig.replace(html, () => b.outerHTML); // chat.js: this message is up to date
+      if (list && end < 80) list.scrollTop = list.scrollHeight; else if (above) list.scrollTop += b.offsetHeight - before;
     }, () => { img.remove(); text.replaceChildren(el('strong', '', 'デッキ'), el('small', '', '見られないデッキです')); });
     return b;
   }
@@ -975,7 +1024,7 @@
     const n = (row.editor_ids || []).length;
     return [row.visibility !== 'private' ? '公開：' + VIS[row.visibility] : '', n ? `共同編集${n}人` : ''].filter(Boolean).join('・');
   }
-  function deleteNote(id) { const row = shares.get(id); return row && row.role === 'owner' ? '\n共有リンクも使えなくなり、届いた構築提案も消えます。' : ''; }
+  function deleteNote(id) { const row = shares.get(id); return !row ? '' : row.role === 'owner' ? '\n共有リンクも使えなくなり、届いた構築提案も消えます。' : '\nあなたの一覧から消えるだけで、持ち主のデッキは残ります。'; }
   document.addEventListener('tcg:deck-deleted', async e => {
     const id = e.detail && e.detail.id, row = shares.get(id); if (!row) return;
     shares.delete(id); setBase(id, null);
@@ -992,6 +1041,8 @@
   document.addEventListener('tcg:deck-saved', e => onSaved(e.detail.deck));
   document.addEventListener('tcg:groups', () => { const cur = UI()?.current(); if (cur) drawBar(cur); fixNames(); });
   function start() {
+    document.querySelectorAll('[data-tab="deck"], [data-tab="home"]').forEach(b => b.addEventListener('click', checkCoDecks));
+    setInterval(() => { if (document.visibilityState === 'visible') checkCoDecks(); }, 60000);
     $('deck-public-open')?.addEventListener('click', openPublic);
     const code = new URLSearchParams(location.search).get('deck');
     if (code && /^[A-Za-z0-9]{10}$/.test(code)) openView(code.toUpperCase());

@@ -7,7 +7,7 @@
    Until the SQL is run, available() is false and nothing of this is shown. */
 (function () {
   'use strict';
-  const PENDING_KEY = 'tcg_pending_friend', AGREED_KEY = 'tcg_trade_agreed_v1', WANTS_KEY = 'tcg_trade_wants_v1';
+  const PENDING_KEY = 'tcg_pending_friend', WANTS_KEY = 'tcg_trade_wants_v1';
   const KIND = { give: 'あげる', exchange: 'トレード', lend: '貸す' };
   const STATUS = { proposed: '返事待ち', accepted: '受け渡し待ち', declined: '見送り', cancelled: 'キャンセル', completed: '完了', lent: '貸出中', returned: '返却済み' };
   const ACTION = { propose: '提案', accept: 'OK', decline: '見送り', cancel: 'キャンセル', done: '受け渡し完了', undo: '完了の取り消し', return: '返却' };
@@ -120,8 +120,18 @@
   const badge = () => (ready ? data.friends.filter(f => f.state === 'incoming').length + trades.filter(t => t.status === 'proposed' && !t.i_proposed).length : 0);
   const myRow = g => g && g.members.find(m => m.user_id === (user && user.id) && !m.left_at);
   const rowOf = (g, uid) => g && g.members.find(m => m.user_id === uid && !m.left_at);
+  // Hand-overs are between friends (supabase/015_friend_trades.sql). Whoever gives the card shows their collection
+  // to the other one, which is set in the one-to-one chat and then counts in every group both are in.
+  const dmWith = uid => { const f = friendOf(uid); return (f && groups().find(g => g.id === f.group_id)) || null; };
+  const iShow = uid => Boolean((myRow(dmWith(uid)) || {}).collection_visible);
+  const theyShow = uid => Boolean((rowOf(dmWith(uid), uid) || {}).collection_visible);
   // Can I send this person a proposal here?
-  const canPropose = (g, uid) => Boolean(g && g.trade_enabled && (myRow(g) || {}).trade_send && (rowOf(g, uid) || {}).trade_accept);
+  const canPropose = (g, uid) => Boolean(g && rowOf(g, uid) && dmWith(uid));
+  async function showMine(uid, show) {
+    const g = dmWith(uid), mine = myRow(g); if (!mine) return;
+    await rpc('set_my_trade_settings', { gid: g.id, send: Boolean(mine.trade_send), accept: Boolean(mine.trade_accept), show_collection: show });
+    mine.collection_visible = show;
+  }
   function findCard(name) {
     if (typeof allCards === 'undefined') return null;
     return allCards.find(c => c.name === name) || allCards.find(c => title(c.name) === title(name)) || null;
@@ -163,6 +173,12 @@
     });
   }
   const withProfile = then => (data.profile ? then() : askProfile(then));
+  // Right after becoming friends: showing the collection is what makes hand-overs possible.
+  async function offerShow(uid, name) {
+    if (!dmWith(uid) || iShow(uid)) return;
+    if (!window.confirm(`${name || '相手'}さんとフレンドになりました。\nコレクションを見せますか？ 見せると、カードの譲渡ができるようになります。`)) return;
+    try { await showMine(uid, true); await refresh(); } catch (e) { window.alert(friendly(e)); }
+  }
   async function request(run, name) {
     try {
       const state = await run(); await refresh();
@@ -171,7 +187,7 @@
     } catch (e) { window.alert(friendly(e)); }
   }
   function answer(f, accept) {
-    const go = () => act(async () => { await rpc('answer_friend_request', { other: f.user_id, accept }); await G().reload(); });
+    const go = () => act(async () => { await rpc('answer_friend_request', { other: f.user_id, accept }); await G().reload(); }, () => { if (accept) offerShow(f.user_id, f.name); });
     if (accept) withProfile(go); else go();
   }
   const friendUrl = code => location.origin + location.pathname + '?friend=' + code;
@@ -244,9 +260,9 @@
   }
 
   // ---------- side menu of a group / one-to-one chat ----------
-  function settings(g, owner) {
+  function settings(g) {
     const box = el('div', 'group-section trade-settings'), mine = myRow(g) || {}, dm = g.kind === 'dm';
-    box.append(el('h3', '', '譲渡とコレクション'));
+    box.append(el('h3', '', dm ? '譲渡とコレクション' : 'コレクション'));
     const msg = el('p', 'group-error'); msg.setAttribute('role', 'status');
     const check = (label, sub, on, disabled, change) => {
       const lab = el('label', 'trade-switch' + (disabled ? ' is-disabled' : '')), c = el('input'); c.type = 'checkbox'; c.checked = Boolean(on); c.disabled = disabled;
@@ -258,21 +274,16 @@
       });
       return lab;
     };
-    if (!dm && owner) box.append(check('このグループで譲渡機能を使う', '作成者の設定です。知らない人も入るグループでは、オフのままがおすすめです。', g.trade_enabled, false, on => rpc('set_trade_enabled', { gid: g.id, enabled: on })));
-    const off = !dm && !g.trade_enabled, who = dm ? g.name + ' さん' : 'このグループのメンバー';
-    if (off) box.append(el('p', 'group-note', '譲渡機能はオフです。' + (owner ? '' : '作成者がオンにすると使えます。')));
-    const save = patch => {
-      const next = { trade_send: Boolean(mine.trade_send), trade_accept: Boolean(mine.trade_accept), collection_visible: Boolean(mine.collection_visible), ...patch };
-      Object.assign(mine, next);
-      return rpc('set_my_trade_settings', { gid: g.id, send: next.trade_send, accept: next.trade_accept, show_collection: next.collection_visible });
-    };
-    box.append(
-      check('譲渡の提案をする', `ほしいカードを${who}が持っていると、ホームに知らせます。`, mine.trade_send, off, on => save({ trade_send: on })),
-      check('譲渡の提案を受ける', `${who}のほしいカードを持っていると、相手に知らせます。提案も届きます。`, mine.trade_accept, off, on => save({ trade_accept: on })),
-      check('コレクションを見せる', `${who}が、あなたの所持カードを見られます。`, mine.collection_visible, false, on => save({ collection_visible: on })));
+    const who = dm ? g.name + ' さん' : 'このグループのメンバー';
+    box.append(check('コレクションを見せる', dm ? `${who}があなたの所持カードを見られて、譲渡もできるようになります。同じグループの中でも使えます。` : `${who}が、あなたの所持カードを見られます。`,
+      mine.collection_visible, false, async on => {
+        await rpc('set_my_trade_settings', { gid: g.id, send: Boolean(mine.trade_send), accept: Boolean(mine.trade_accept), show_collection: on });
+        mine.collection_visible = on;
+      }));
     // until supabase/011_wanted_visible.sql is run, the column is missing and the switch is not shown
     if ('wanted_visible' in mine) box.append(check('ほしいものリストを見せる', `${who}が、あなたのほしいものリストを見られます。`, mine.wanted_visible, false,
       on => rpc('set_my_wanted_visible', { gid: g.id, show: on }).then(() => { mine.wanted_visible = on; })));
+    if (!dm) box.append(el('p', 'group-note', '譲渡は、コレクションを見せているフレンド同士でできます。個別チャットのメニューで設定します。'));
     box.append(msg);
     return box;
   }
@@ -292,8 +303,7 @@
     const box = el('div', 'group-section group-danger-zone'), m = g.friend; if (!m) return box;
     if (m.collection_visible) box.append(btn('コレクションを見る', 'group-secondary', () => openCollection(g, m)));
     if (m.wanted_visible) box.append(btn('ほしいものリストを見る', 'group-secondary', () => openWanted(g, m)));
-    box.append(canPropose(g, m.user_id) ? btn('譲渡を提案', 'group-secondary', () => propose({ g, uid: m.user_id, name: m.display_name }))
-      : el('p', 'group-note', '譲渡を提案するには、あなたの「提案をする」と相手の「提案を受ける」がオンになっている必要があります。'));
+    box.append(btn('譲渡を提案', 'group-secondary', () => propose({ g, uid: m.user_id, name: m.display_name })));
     box.append(btn('フレンドを解除', 'group-danger', () => {
       if (!window.confirm(`${g.name} さんとのフレンドを解除しますか？\n個別チャットは両方の画面から消えます。もう一度フレンドになると、続きから見られます。`)) return;
       act(async () => { await rpc('remove_friend', { other: m.user_id }); await G().reload(); });
@@ -341,7 +351,7 @@
     body.append(el('p', 'share-note', 'チャットの入力欄に、メッセージとカードが入ります。送る前に書き換えられます。'));
     if (g.kind !== 'dm') body.append(btn(`グループ「${g.name}」で言う`, 'share-primary', () => quote(g.id, name, m.display_name, false)));
     if (dm) body.append(btn(`${f.name} さんに個別で送る`, g.kind === 'dm' ? 'share-primary' : 'share-secondary', () => quote(dm.id, name, f.name, true)));
-    const where = [dm, g].find(x => canPropose(x, m.user_id));
+    const where = theyShow(m.user_id) ? [dm, g].find(x => canPropose(x, m.user_id)) : null;
     if (where) body.append(btn('譲渡を提案する', 'share-secondary', () => { $('trade-want').close(); propose({ g: where, uid: m.user_id, name: where === dm ? f.name : m.display_name, cards: [{ name, count: 1 }] }); }));
     show();
   }
@@ -368,12 +378,6 @@
   }
 
   // ---------- proposing ----------
-  function agree(then) {
-    if (store(AGREED_KEY)) { then(); return; }
-    const { d, body, show } = sheet('trade-agree', '譲渡を使う前に'), ul = el('ul', 'trade-rules');
-    ['お金のやり取りは禁止です。金額の相談もしないでください。', 'カードの受け渡しは、当人同士の責任で行ってください。', '「あげる・トレード・貸す」と枚数を、OKの前に必ず確認してください。', '困ったことがあったら、通報とブロックを使えます。'].forEach(t => ul.append(el('li', '', t)));
-    body.append(ul, btn('わかった', 'share-primary', () => { store(AGREED_KEY, true); d.close(); then(); })); show();
-  }
   const total = cards => cards.reduce((n, c) => n + c.count, 0);
   // 「A」×2、「B」×1 ほか2種
   const listText = cards => cards.slice(0, 3).map(c => `「${title(c.name)}」×${c.count}`).join('、') + (cards.length > 3 ? ` ほか${cards.length - 3}種` : '');
@@ -383,21 +387,18 @@
   const tradable = list => list.map(i => ({ name: i.full || (findCard(i.name) || {}).name || i.name, count: 1, image: i.image }));
   function attachActions(gid, list, clear) {
     const g = groups().find(x => x.id === gid);
-    if (!ready || !g || !g.trade_enabled) return [];
+    if (!ready || !g || !partners(g).length) return []; // nobody here is my friend
     return [btn('これ使う？（あげる・貸す）', 'chat-trade-btn', () => offer(g, tradable(list), clear)),
       btn('トレードに出す', 'chat-trade-btn', () => chooseWho(g, 'トレードする相手', p => propose({ ...p, mine: tradable(list), kind: 'exchange', onSent: clear })))];
   }
   // People here I can send a proposal to.
   const partners = g => g.members.filter(m => !m.left_at && m.user_id !== (user && user.id) && canPropose(g, m.user_id));
-  const whyNot = g => (!(myRow(g) || {}).trade_send ? '先に、右上のメニューで「譲渡の提案をする」をオンにしてください。'
-    : g.kind === 'dm' ? `${g.name} さんが「譲渡の提案を受ける」をオンにすると提案できます。` : '「譲渡の提案を受ける」をオンにしているメンバーが、まだいません。');
   function chooseWho(g, heading, then, everyone) {
     const list = partners(g);
     if (g.kind === 'dm' && list.length) { then({ g, uid: list[0].user_id, name: g.name }); return; }
     const { d, body, show } = sheet('trade-who', heading);
     if (everyone) body.append(btn(g.kind === 'dm' ? 'チャットで聞く' : 'みんなに聞く', 'share-primary', () => { d.close(); everyone(); }), el('p', 'share-note', 'カード付きのメッセージが入力欄に入ります。送る前に書き換えられます。'));
     list.forEach(m => body.append(btn(`${m.display_name} さんに提案する`, 'share-secondary', () => { d.close(); then({ g, uid: m.user_id, name: m.display_name }); })));
-    if (!list.length) body.append(el('p', 'share-note', whyNot(g)));
     show();
   }
   function offer(g, cards, clear) {
@@ -406,11 +407,10 @@
   }
 
   // where: { g, uid, name, cards?, mine?, kind?, iGive? } cards = theirs that I would like, mine = my own to hand over
-  function propose(where) { agree(() => proposeForm(where)); }
-  function proposeForm({ g, uid, name, cards, mine: myCards, kind: startKind, iGive: startGive, onSent }) {
+  function propose({ g, uid, name, cards, mine: myCards, kind: startKind, iGive: startGive, onSent }) {
     const { d, body, show, msg } = sheet('trade-propose', `${name} さんに譲渡を提案`);
-    let kind = startKind || 'give', iGive = Boolean(startGive); const theirs = new Map((cards || []).map(c => [c.name, { ...c, image: imageOf(c.name) }])), mine = new Map((myCards || []).map(c => [c.name, { ...c }]));
-    const theyShow = Boolean((rowOf(g, uid) || {}).collection_visible);
+    const shown = theyShow(uid); // without it I can only hand over my own cards
+    let kind = shown ? startKind || 'give' : startKind === 'lend' ? 'lend' : 'give', iGive = Boolean(startGive) || !shown; const theirs = new Map((cards || []).map(c => [c.name, { ...c, image: imageOf(c.name) }])), mine = new Map((myCards || []).map(c => [c.name, { ...c }]));
     const radios = (heading, options, get, set) => {
       const box = el('div', 'trade-choice'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', heading);
       options.forEach(([key, label]) => { const b = btn(label, 'trade-choice-btn', () => { set(key); draw(); }); b.setAttribute('aria-pressed', String(get() === key)); box.append(b); });
@@ -423,7 +423,7 @@
     async function choose(map, heading) {
       if (map === mine) { pick(map, heading, myEntries()); return; }
       let entries = [];
-      if (theyShow) { try { entries = Object.entries((await rpc('member_collection', { gid: g.id, member: uid })) || {}); } catch (e) { /* search all cards instead */ } }
+      if (shown) { try { entries = Object.entries((await rpc('member_collection', { gid: dmWith(uid).id, member: uid })) || {}); } catch (e) { /* search all cards instead */ } }
       pick(map, heading, entries, `${name}さんのコレクションだけ`);
     }
     const picker = (map, heading) => {
@@ -433,7 +433,7 @@
         step.append(btn('−', 'suggest-step', () => { if (c.count <= 1) map.delete(key); else c.count--; draw(); }, '1枚減らす'), el('span', '', String(c.count)), btn('＋', 'suggest-step', () => { c.count = Math.min(map === mine ? Math.max(c.count, Number(userCollection[key]) || 0) : 99, c.count + 1); draw(); }, '1枚増やす'));
         tile.append(cardThumb(c), step); grid.append(tile);
       });
-      box.append(btn(map === mine ? '＋ コレクションから選ぶ' : theyShow ? `＋ ${name}さんのコレクションから選ぶ` : '＋ カードを選ぶ', 'share-secondary', () => choose(map, heading)));
+      box.append(btn(map === mine ? '＋ コレクションから選ぶ' : shown ? `＋ ${name}さんのコレクションから選ぶ` : '＋ カードを選ぶ', 'share-secondary', () => choose(map, heading)));
       return box;
     };
     const due = el('input', 'trade-date'); due.type = 'date'; due.min = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); due.setAttribute('aria-label', '返す日');
@@ -441,38 +441,38 @@
     // "cards" always go from the giver to the other person; in an exchange I am the giver of my own side.
     const payload = () => (kind === 'exchange' ? { iGive: true, cards: [...mine.values()], back: [...theirs.values()] } : { iGive, cards: [...(iGive ? mine : theirs).values()], back: [] });
     function draw() {
-      body.replaceChildren(radios('種類', Object.entries(KIND), () => kind, v => { kind = v; }));
-      if (kind !== 'exchange') body.append(radios('どちらのカード', [[false, `${name}さんのカードが欲しい`], [true, '自分のカードを渡す']], () => iGive, v => { iGive = v; }));
+      body.replaceChildren(radios('種類', Object.entries(KIND).filter(([k]) => shown || k !== 'exchange'), () => kind, v => { kind = v; }));
+      if (!shown) body.append(el('p', 'share-note', `${name}さんはコレクションを見せていないので、今は自分のカードを渡すことだけできます。`));
+      else if (kind !== 'exchange') body.append(radios('どちらのカード', [[false, `${name}さんのカードが欲しい`], [true, '自分のカードを渡す']], () => iGive, v => { iGive = v; }));
       if (kind === 'exchange' || iGive) body.append(picker(mine, '自分が渡すカード'));
       if (kind === 'exchange' || !iGive) body.append(picker(theirs, `${name}さんが渡すカード`));
       if (kind === 'lend') { const lab = el('label', 'trade-due'); lab.append(el('span', '', '返す日'), due); body.append(lab); }
-      body.append(note, btn('内容を確認する', 'share-primary', () => {
+      const send = btn('提案する', 'share-primary', () => {
         const p = payload();
         if (!p.cards.length || (kind === 'exchange' && !p.back.length)) { msg(kind === 'exchange' ? 'お互いのカードを選んでください。' : 'カードを選んでください。', true); return; }
         if (kind === 'lend' && !due.value) { msg('返す日を決めてください。', true); return; }
-        msg(''); confirmStep(p);
-      }));
+        submit(p, send);
+      });
+      body.append(note, send, el('p', 'share-note', '相手がOKすると、受け渡し待ちになります。お金のやり取りはなしで。'));
     }
     const proposalText = p => (kind === 'exchange' ? `トレードの相談：${listText(p.cards)} を渡すから、${listText(p.back)} がほしい`
       : p.iGive ? `${listText(p.cards)} 持ってるから使う？（${KIND[kind]}${kind === 'lend' ? '・返す日 ' + dateText(due.value + 'T00:00:00') : ''}）`
         : `${listText(p.cards)} がほしい（${kind === 'lend' ? '借りたい' : 'ゆずってほしい'}）`);
-    function confirmStep(p) {
-      const send = btn('この内容で提案する', 'share-primary', async () => {
-        send.disabled = true; msg('送っています…');
-        const pack = list => list.map(c => ({ name: c.name, count: c.count, image: c.image || imageOf(c.name) || undefined }));
-        let t;
-        try { t = await rpc('propose_trade', { gid: g.id, other: uid, trade_kind: kind, i_give: p.iGive, give_cards: pack(p.cards), return_cards: pack(p.back), due: kind === 'lend' ? due.value : null, message: note.value }); }
-        catch (e) { send.disabled = false; msg(friendly(e), true); return; }
-        // The proposal itself is saved; the chat message only points to it.
-        try {
-          await rpc('send_message', { gid: g.id, cid: crypto.randomUUID(), msg: `${g.kind === 'dm' ? '' : name + 'さんへ、'}${proposalText(p)}\n${location.origin + location.pathname}?trade=${t.id}`,
-            attached: [...p.cards, ...p.back].slice(0, 10).map(c => { const i = chatCard(c.name); return { key: i.key, name: i.name, code: i.code, image: i.image }; }) });
-        } catch (e) { window.alert('提案は届きましたが、チャットには送れませんでした。'); }
-        d.close(); if (onSent) onSent(); await refresh(); G().open(g.id);
-      });
-      body.replaceChildren(el('p', 'trade-confirm-lead', 'この内容で間違いないか、確認してください。'),
-        tradeBody({ kind, i_give: p.iGive, other_name: name, cards: p.cards, back_cards: p.back, due_date: due.value, note: note.value }),
-        el('p', 'share-note', '提案したあとは変更できません。変えたい時は、キャンセルして新しく提案します。'), send, btn('戻る', 'share-secondary', draw));
+    async function submit(p, send) {
+      const mineToGive = p.iGive && !iShow(uid);
+      if (mineToGive && !window.confirm(`${name}さんにコレクションを見せますか？\n見せているフレンドとだけ、カードの譲渡ができます。あとからオフにもできます。`)) return;
+      send.disabled = true; msg('送っています…');
+      if (mineToGive) { try { await showMine(uid, true); } catch (e) { send.disabled = false; msg(friendly(e), true); return; } }
+      const pack = list => list.map(c => ({ name: c.name, count: c.count, image: c.image || imageOf(c.name) || undefined }));
+      let t;
+      try { t = await rpc('propose_trade', { gid: g.id, other: uid, trade_kind: kind, i_give: p.iGive, give_cards: pack(p.cards), return_cards: pack(p.back), due: kind === 'lend' ? due.value : null, message: note.value }); }
+      catch (e) { send.disabled = false; msg(friendly(e), true); return; }
+      // The proposal itself is saved; the chat message only points to it.
+      try {
+        await rpc('send_message', { gid: g.id, cid: crypto.randomUUID(), msg: `${g.kind === 'dm' ? '' : name + 'さんへ、'}${proposalText(p)}\n${location.origin + location.pathname}?trade=${t.id}`,
+          attached: [...p.cards, ...p.back].slice(0, 10).map(c => { const i = chatCard(c.name); return { key: i.key, name: i.name, code: i.code, image: i.image }; }) });
+      } catch (e) { window.alert('提案は届きましたが、チャットには送れませんでした。'); }
+      d.close(); if (onSent) onSent(); await refresh(); G().open(g.id);
     }
     draw(); show();
   }
@@ -497,11 +497,12 @@
     };
     body.append(el('p', 'trade-state', `${t.other_name} さん・${STATUS[t.status]}`), tradeBody(t));
     const ops = el('div', 'trade-ops');
-    if (t.status === 'proposed' && !t.i_proposed) ops.append(btn('OKする', 'share-primary', e => { const b = { currentTarget: e.currentTarget }; agree(() => run('answer_trade', { accept: true }, `${KIND[t.kind]}：カードと枚数を確認しましたか？\nOKすると、受け渡し待ちになります。`)(b)); }), btn('見送る', 'share-secondary', run('answer_trade', { accept: false })));
-    if (t.status === 'accepted') ops.append(btn('受け渡し完了', 'share-primary', run('complete_trade', {}, t.kind === 'lend' ? 'カードを受け渡しましたか？\n「貸出中」になります。コレクションの枚数は変わりません。' : 'カードを受け渡しましたか？\n二人のコレクションの枚数が変わります。')));
+    if (t.status === 'proposed' && !t.i_proposed) ops.append(btn('OKする', 'share-primary', run('answer_trade', { accept: true })), btn('見送る', 'share-secondary', run('answer_trade', { accept: false })));
+    if (t.status === 'accepted') ops.append(btn('受け渡し完了', 'share-primary', run('complete_trade', {})));
     if (t.status === 'proposed' || t.status === 'accepted') ops.append(btn('キャンセル', 'share-secondary', run('cancel_trade', {}, 'この譲渡をキャンセルしますか？')));
     if (t.status === 'lent') ops.append(btn('返却した', 'share-primary', run('return_trade', {}, 'カードは返却されましたか？')));
-    if (t.can_undo) ops.append(btn(t.i_give ? 'まだ渡していない（完了を取り消す）' : 'まだ受け取っていない（完了を取り消す）', 'share-secondary', run('undo_trade', {}, '完了を取り消して「受け渡し待ち」に戻しますか？\n変わったコレクションの枚数も戻ります。')));
+    if (t.status === 'accepted') body.append(el('p', 'share-note', t.kind === 'lend' ? 'カードを渡したら「受け渡し完了」を押します。コレクションの枚数は変わりません。' : 'カードを渡したら、どちらかが「受け渡し完了」を押します。二人のコレクションの枚数が変わります（3日以内なら戻せます）。'));
+    if (t.can_undo) ops.append(btn(t.i_give ? 'まだ渡していない（完了を取り消す）' : 'まだ受け取っていない（完了を取り消す）', 'share-secondary', run('undo_trade', {})));
     body.append(ops);
     const log = el('ol', 'trade-log'); (t.events || []).forEach(ev => log.append(el('li', '', `${dateText(ev.at)} ${ev.mine ? 'あなた' : ev.admin ? 'グループの作成者' : t.other_name + 'さん'}：${ACTION[ev.action] || ev.action}`)));
     body.append(el('h4', '', '履歴'), log, btn('この譲渡について通報', 'group-link', () => { d.close(); report(t.other_id, t.other_name, t.id); }));
@@ -561,12 +562,12 @@
     };
     if (r.printings.length > 1) body.append(el('p', 'share-note', '譲るカード（版）を選んでください。'));
     let busy = false;
-    const give = btn('', 'share-primary', () => agree(async () => {
+    const give = btn('', 'share-primary', async () => {
       if (busy) return; busy = true; give.disabled = true; msg('');
       try { const t = await rpc('approve_card_request', { rid: r.id, card_name: pick }); await refresh(); d.close(); if (t) openTradeView(t); }
       catch (err) { msg(friendly(err), true); refresh(); }
       busy = false; give.disabled = false;
-    }));
+    });
     body.append(list, el('div', 'trade-ops'));
     body.lastChild.append(give, btn('今はしない', 'share-secondary', () => d.close()));
     draw(); show();
@@ -637,5 +638,10 @@
   function start() { $('home-trades-all')?.addEventListener('click', openTrades); renderHome(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
-  window.TCGFriends = { available: () => ready && Boolean(user), badge, profileName, incoming, isFriendChat, manage, openAdd, settings, memberActions, friendMenu, attachActions, myEntries, chatPreview, openTrade, openTrades, openRequest, renderHome, refresh };
+  // For a card this person posted in a chat: opens the proposal, or null when they do not show me their collection.
+  function askFor(gid, uid, name) {
+    const g = groups().find(x => x.id === gid), m = rowOf(g, uid);
+    return ready && m && canPropose(g, uid) && theyShow(uid) ? () => propose({ g, uid, name: m.display_name, cards: [{ name, count: 1 }] }) : null;
+  }
+  window.TCGFriends = { askFor, available: () => ready && Boolean(user), badge, profileName, incoming, isFriendChat, manage, openAdd, settings, memberActions, friendMenu, attachActions, myEntries, chatPreview, openTrade, openTrades, openRequest, renderHome, refresh };
 })();

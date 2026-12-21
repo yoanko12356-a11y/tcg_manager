@@ -35,13 +35,27 @@ insert into public.push_subscriptions (endpoint, user_id, p256dh, auth) values
 set role authenticated; select pg_temp.login(:'A');
 select public.create_group('班', 'エー') as gid \gset
 select invite_code as code from public.groups where id = :'gid' \gset
-select public.set_trade_enabled(:'gid', true);
-select public.set_my_trade_settings(:'gid', true, false, false);
-select pg_temp.login(:'B'); select public.join_group(:'code', 'ビー'); select public.set_my_trade_settings(:'gid', false, true, false);
-select pg_temp.login(:'C'); select public.join_group(:'code', 'シー'); select public.set_my_trade_settings(:'gid', false, true, false);
-select pg_temp.login(:'D'); select public.join_group(:'code', 'ディー'); select public.set_my_trade_settings(:'gid', false, true, false);
+select pg_temp.login(:'B'); select public.join_group(:'code', 'ビー');
+select pg_temp.login(:'C'); select public.join_group(:'code', 'シー');
+select pg_temp.login(:'D'); select public.join_group(:'code', 'ディー');
 select pg_temp.login(:'E'); select public.join_group(:'code', 'イー');
-select pg_temp.login(:'F'); select public.join_group(:'code', 'エフ'); select public.set_my_trade_settings(:'gid', false, true, false);
+select pg_temp.login(:'F'); select public.join_group(:'code', 'エフ');
+
+-- makes two people friends; shows: who lets the other see their collection
+create or replace function pg_temp.befriend(a uuid, b uuid, shows uuid[]) returns uuid language plpgsql as $$
+declare gid uuid;
+begin
+  insert into public.profiles (user_id, display_name, friend_code) values (a, 'ア', public.tcg_new_friend_code()), (b, 'イ', public.tcg_new_friend_code()) on conflict do nothing;
+  insert into public.friendships (user_low, user_high, requested_by, status) values (least(a, b), greatest(a, b), a, 'accepted') on conflict (user_low, user_high) do update set status = 'accepted';
+  gid := public.tcg_open_dm(a, b);
+  update public.group_members set collection_visible = (user_id = any (shows)) where group_id = gid;
+  return gid;
+end $$;
+reset role;
+-- B, C, D and F are A's friends and show A their collection; E is a friend who does not
+select pg_temp.befriend(:'A', u::uuid, array[u]::uuid[]) from unnest(array[:'B', :'C', :'D', :'F']) u;
+select pg_temp.befriend(:'A', :'E', '{}');
+set role authenticated;
 
 -- a private deck asks nobody
 select pg_temp.login(:'A');
@@ -56,7 +70,7 @@ select public.share_deck('d1', '赤単', :'deck', 'groups', array[:'gid']::uuid[
 reset role;
 select id as rx from public.card_requests where title = 'X' \gset
 select pg_temp.expect((select needed from public.card_requests where title = 'X') = 2 and (select needed from public.card_requests where title = 'Y') = 1, 'missing copies worked out');
-select pg_temp.expect((select array_agg(user_id order by user_id) from public.push_outbox where payload->>'tag' = 'request-' || :'rx') = array[:'B', :'C', :'F']::uuid[], 'holders who take proposals are asked (not E, not D, not A)');
+select pg_temp.expect((select array_agg(user_id order by user_id) from public.push_outbox where payload->>'tag' = 'request-' || :'rx') = array[:'B', :'C', :'F']::uuid[], 'friends who show their collection and hold it are asked (not E, not D, not A)');
 select pg_temp.expect((select payload->>'body' from public.push_outbox where user_id = :'B' and payload->>'tag' = 'request-' || :'rx') = 'エーさんのデッキ「赤単」に「X」があと2枚必要です（あなたの所持 1枚）', 'notification text');
 select pg_temp.expect((select count(*) from public.push_outbox where payload->>'tag' like 'request-%' and payload->>'tag' <> 'request-' || :'rx') = 0, 'nobody holds Y: nobody asked');
 
@@ -136,10 +150,10 @@ delete from public.push_outbox;
 update public.shared_decks set data = jsonb_set(jsonb_set(data, '{cards}', data->'cards' || '[{"id":"9","cardKey":"kz"}]'), '{cardSnapshots,kz}', '{"name":"Z(DM3 3/3)"}') where id = :'did';
 select pg_temp.expect((select array_agg(user_id) from public.push_outbox where payload->>'title' = 'このカード、譲ってくれる？') = array[:'C']::uuid[], 'new missing card: its holder is asked');
 
--- turning trades off for the owner stops new requests; making the deck private closes them
-set role authenticated; select pg_temp.login(:'A'); select public.set_my_trade_settings(:'gid', false, false, false);
-select pg_temp.login(:'C');
-select pg_temp.expect((select count(*) from public.my_card_requests()) = 0, 'owner stopped sending: nothing listed');
+-- a holder who stops showing their collection is not asked any more; making the deck private closes them
+reset role; update public.group_members m set collection_visible = false from public.groups g where g.id = m.group_id and g.kind = 'dm' and m.user_id = :'C';
+set role authenticated; select pg_temp.login(:'C');
+select pg_temp.expect((select count(*) from public.my_card_requests()) = 0, 'stopped showing: nothing listed');
 select pg_temp.login(:'A');
 select public.share_deck('d1', '赤単', :'deck', 'private', '{}', true, 'エー');
 reset role;

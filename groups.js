@@ -79,9 +79,11 @@
 
   // ---------- data ----------
   async function sb() { return window.TCGCloud.client(); }
+  let shownSign = '';
   async function load() {
-    if (!user) { groups = []; render(); return; }
-    loading = true; loadError = ''; render();
+    if (!user) { groups = []; shownSign = ''; render(); return; }
+    const before = shownSign;
+    loading = true; if (!groups.length || loadError) { loadError = ''; render(); }
     try {
       const client = await sb();
       // Newest columns first; each fallback is for a database where a later supabase/*.sql is not run yet.
@@ -106,7 +108,8 @@
       });
       if (currentId && !groups.some(g => g.id === currentId)) currentId = null;
     } catch (e) { loadError = friendly(e); }
-    loading = false; render();
+    loading = false; shownSign = JSON.stringify([user && user.id, groups, loadError]);
+    if (shownSign !== before || !groups.length) render(); // nothing new: the screen stays as it is
     document.dispatchEvent(new CustomEvent('tcg:groups', { detail: { groups } }));
   }
   async function rpc(name, args) {
@@ -118,6 +121,12 @@
 
   // ---------- rendering ----------
   function render() {
+    const back = window.TCGKeepImages?.($('group-root')); // loaded pictures stay, so nothing blinks
+    const typing = document.activeElement;
+    draw(); back?.();
+    if (typing !== document.activeElement && typing.isConnected && typing.matches('.chat-input')) typing.focus({ preventScroll: true });
+  }
+  function draw() {
     const root = $('group-root'); if (!root) return;
     root.replaceChildren();
     if (!authKnown) { root.append(placeholder('読み込み中…')); return; }
@@ -488,6 +497,12 @@
 
   // A new message moves its chat to the top of the list.
   document.addEventListener('tcg:unread', () => { if (user && !currentId && document.body.classList.contains('group-mode')) render(); });
+
+  // The トーク icon always goes to the list, also from inside a chat.
+  document.querySelectorAll('[data-tab="group"]').forEach(b => b.addEventListener('click', () => {
+    if (!currentId) return;
+    currentId = null; menuOpen = false; render(); window.scrollTo(0, 0);
+  }));
 
   captureInviteLink();
   if (pendingCode() && document.readyState !== 'loading') resumeInvite();

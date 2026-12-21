@@ -576,6 +576,11 @@ function matchesKeywordsByType(card, keywords, type = 'all') {
 }
 
 function renderSearchResults(filterText = "", reset = false) {
+  const back = window.TCGKeepImages?.(document.getElementById('search-results-grid'));
+  drawSearchResults(filterText, reset);
+  back?.();
+}
+function drawSearchResults(filterText, reset) {
   const container = document.getElementById("search-results-grid");
   if (!container) return;
 
@@ -1258,6 +1263,17 @@ function openCardModal(cardData) {
   showFace(null);
   window.TCGCardFaces?.attach(document.getElementById('modal-card-img'), sourceCard, { start: cardData.face || 0, onFace: showFace });
   renderModalOwnership(sourceCard);
+  // チャットに貼ってあるカードを開いたときだけ出るボタン（chat.js）
+  const chatActions = document.getElementById('modal-chat-actions');
+  if (chatActions) {
+    chatActions.replaceChildren(...(cardData.actions || []).map(({ label, main, run }) => {
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'modal-chat-action' + (main ? ' is-main' : ''); button.textContent = label;
+      button.addEventListener('click', () => { document.getElementById('modal-close-btn').click(); run(); });
+      return button;
+    }));
+    chatActions.hidden = !chatActions.childElementCount;
+  }
   
   // === ここからショップ情報を動的に組み立てるよ！ ===
   const cardName = cardData.name;
@@ -1787,7 +1803,13 @@ function saveFavorite() {
 
 let userFavorite = JSON.parse(localStorage.getItem('tcg_favorite')) || {};
 
+// 描き直しても、読み込み済みのカード画像は使い回す（keep-images.js）
 function renderFavoriteCards() {
+  const back = window.TCGKeepImages?.(document.getElementById('favorite-results-grid'));
+  drawFavoriteCards();
+  back?.();
+}
+function drawFavoriteCards() {
   const container = document.getElementById("favorite-results-grid");
   if (!container) return;
 
@@ -2195,7 +2217,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
 
+// 描き直しても、読み込み済みのカード画像は使い回す（keep-images.js）
 function renderCollectionCards() {
+  const back = window.TCGKeepImages?.(document.getElementById('collection-results-grid'));
+  drawCollectionCards();
+  back?.();
+}
+function drawCollectionCards() {
   const container = document.getElementById("collection-results-grid");
   if (!container) return;
 
