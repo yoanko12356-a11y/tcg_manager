@@ -1,6 +1,6 @@
 /* Card pictures come one by one from the official site, which sometimes turns some down.
-   A picture that failed shows the card back (style.css). Pulling the screen down from the very top
-   asks again for every card picture that failed or has not arrived yet. */
+   A picture that failed shows the card back and is tried again on its own a couple of times.
+   Pulling the screen down from the very top also asks again for every card picture that failed or has not arrived yet. */
 (function () {
   'use strict';
   const BACK = 'images/card-back.jpg', PULL = 70;
@@ -8,14 +8,26 @@
   const plain = src => (src || '').replace(/([?&])tcgretry=\d+$/, '').replace(/[?&]$/, '');
   let round = 0;
 
+  // A picture that failed shows the card back, then is asked for again on its own (WAIT.length times).
+  // Only after the last try do the screen's own error handlers run.
+  const WAIT = [1500, 5000];
   document.addEventListener('error', e => {
     const img = e.target;
     if (!(img instanceof HTMLImageElement)) return;
     const src = img.getAttribute('src');
     if (!isCard(src)) return;
-    img.dataset.cardSrc = plain(src);
+    const base = plain(src);
+    if (img.dataset.cardSrc !== base) { img.dataset.cardSrc = base; img.dataset.tries = '0'; }
+    const tries = Number(img.dataset.tries || 0);
     img.classList.add('img-failed');
     img.src = BACK; // the screen's own handler may still swap in another picture
+    if (tries < WAIT.length) {
+      e.stopImmediatePropagation();
+      img.dataset.tries = String(tries + 1);
+      setTimeout(() => {
+        if (img.isConnected && img.dataset.cardSrc === base && img.classList.contains('img-failed')) load(img, base);
+      }, WAIT[tries]);
+    }
   }, true);
 
   document.addEventListener('load', e => {
@@ -24,9 +36,13 @@
     img.classList.add('img-ready'); img.classList.remove('img-failed', 'deck-image-missing');
   }, true);
 
+  function load(img, base) {
+    img.classList.remove('img-failed', 'deck-image-missing', 'img-ready');
+    img.src = base + (base.includes('?') ? '&' : '?') + 'tcgretry=' + (++round); // a fresh request, not the failed one again
+  }
+
   // Asks again for every card picture that failed or is still on its way. Returns how many.
   function reloadAll() {
-    round++;
     let n = 0;
     for (const img of document.querySelectorAll('img')) {
       const src = img.getAttribute('src') || '';
@@ -34,9 +50,8 @@
       const waiting = isCard(src) && !(img.complete && img.naturalWidth);
       if (!failed && !waiting) continue;
       const base = failed ? img.dataset.cardSrc : plain(src);
-      img.dataset.cardSrc = base;
-      img.classList.remove('img-failed', 'deck-image-missing', 'img-ready');
-      img.src = base + (base.includes('?') ? '&' : '?') + 'tcgretry=' + round; // a fresh request, not the failed one again
+      img.dataset.cardSrc = base; img.dataset.tries = '0';
+      load(img, base);
       n++;
     }
     return n;
