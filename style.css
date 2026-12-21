@@ -2581,3 +2581,11 @@ button.chat-quote { cursor: pointer; }
 }
 .pull-reload.on { opacity: .95; margin-top: env(safe-area-inset-top, 0px); }
 .suggest-pick img.suggest-pick-open { cursor: pointer; }
+.chat-pick-wrap { position: relative; min-width: 0; display: flex; }
+.chat-pick-wrap > .chat-pick { flex: 1; }
+.chat-pick-info {
+  position: absolute; top: 6px; left: 6px; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%;
+  background: rgba(15, 23, 42, .72); color: #fff; font: italic 700 15px/26px Georgia, serif; cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0,0,0,.3);
+}
+.chat-pick-info::after { content: ''; position: absolute; inset: -8px; } /* bigger tap area */

@@ -705,10 +705,10 @@
       hits = hits.filter(card => { const k = cardInfo(card).key; if (seen.has(k)) return false; seen.add(k); return true; });
       info.textContent = hits.length ? `${hits.length.toLocaleString()}件` : '一致するカードがありません。';
       // limit: how many are shown, kept when a pick redraws the list
-      window.TCGEndless.fill(grid, hits, card => { const ci = cardInfo(card); return pickTile(ci, picked.some(p => p.key === ci.key)); }, { shown: limit, count: n => { limit = n; } });
+      window.TCGEndless.fill(grid, hits, card => { const ci = cardInfo(card); return pickTile(ci, picked.some(p => p.key === ci.key), card); }, { shown: limit, count: n => { limit = n; } });
     }
     function request() { limit = 60; clearTimeout(timer); timer = setTimeout(update, 150); }
-    function pickTile(ci, on) {
+    function pickTile(ci, on, card) {
       const tile = btn('', 'chat-pick' + (on ? ' is-picked' : ''), () => {
         const i = picked.findIndex(p => p.key === ci.key);
         if (i >= 0) picked.splice(i, 1);
@@ -721,7 +721,15 @@
       tile.append(img, el('span', 'chat-pick-code', ci.code), el('span', 'chat-card-name', ci.name));
       if (owned.has(ci.full)) tile.append(el('span', 'chat-pick-owned', `所持${owned.get(ci.full)}`));
       if (on) tile.append(el('span', 'chat-pick-check', '✓'));
-      return tile;
+      // Tapping the tile picks it; the ⓘ button opens the card detail (shown above this dialog).
+      const wrap = el('div', 'chat-pick-wrap');
+      const more = btn('i', 'chat-pick-info', () => {
+        if (typeof openCardModal !== 'function' || !card) return;
+        const snap = window.TCGDeckCore ? window.TCGDeckCore.snapshot(card) : {};
+        openCardModal({ image: card.image_url || ci.image || '', name: card.name, code: snap.product_code || ci.code || '', price: '¥—', cardData: card });
+      }, `${ci.name}の詳細`);
+      wrap.append(tile, more);
+      return wrap;
     }
     query.addEventListener('input', request);
     const body = el('div', 'chat-picker-body');
