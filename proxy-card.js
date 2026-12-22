@@ -7,9 +7,20 @@
   const W = 650, H = 908;
   const CIV = { 光: '#e9c53a', 水: '#3d8fd6', 闇: '#4a4658', 火: '#d9463a', 自然: '#3c9a4e', ゼロ: '#9aa3ae' };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const width = s => [...String(s)].reduce((w, ch) => w + (/[\u0000-\u00ff\uff61-\uff9f]/.test(ch) ? 0.56 : 1), 0);
+  const width = s => [...String(s)].reduce((w, ch) => w + (/[\u0000-\u00ff\uff61-\uff9f]/.test(ch) ? 0.62 : 1), 0);
   const title = name => String(name || '').replace(/[(（][^()（）]*[)）]\s*$/, '').trim();
 
+  // The whole text in the box: the biggest font size (25 down to 9) at which every line fits.
+  function fitText(text, x, top, boxW, boxH) {
+    let size = 25, lines = [];
+    for (; size >= 9; size -= 1) {
+      lines = wrap(text, boxW / size - 1, Infinity); // −1: room for a 、。 hanging at the end
+      if (lines.length * size * 1.28 <= boxH - size * 0.6) break;
+    }
+    if (size < 9) { size = 9; lines = wrap(text, boxW / size - 1, Math.floor((boxH - 6) / (size * 1.28))); }
+    const lh = size * 1.28;
+    return lines.map((l, i) => T(x, top + size * 1.05 + 4 + i * lh, size, l)).join('');
+  }
   // Breaks text into lines of at most `max` (in full-width characters); keeps at most `rows` lines.
   function wrap(text, max, rows) {
     const out = [];
@@ -18,11 +29,12 @@
       for (const ch of para) {
         const cw = width(ch);
         // keep 、。）」 and digits that continue a number off the start of a line
-        if (w + cw > max && !/[、。，．）」』】！？ー…]/.test(ch) && !(/[0-9]/.test(ch) && /[0-9+]$/.test(line))) { out.push(line); line = ''; w = 0; }
+        const hang = w + cw <= max + 1 && (/[、。，．）」』】！？ー…]/.test(ch) || (/[0-9]/.test(ch) && /[0-9+]$/.test(line)));
+        if (w + cw > max && !hang) { out.push(line); line = ''; w = 0; }
         line += ch; w += cw;
       }
       out.push(line);
-      if (out.length > rows) break;
+      if (out.length > rows) break; // (rows may be Infinity)
     }
     if (out.length > rows) { out.length = rows; out[rows - 1] = out[rows - 1].replace(/.{0,1}$/, '…'); }
     return out;
@@ -71,26 +83,26 @@
   function half(f, name, x, y, w, h, o = {}) {
     const colors = civColors(f), r = Math.min(46, h * 0.09);
     const nameH = r * 1.35, nameY = y + 14, artTop = nameY + nameH + 10;
-    const textH = Math.max(90, h * (o.textShare || 0.36)), bottomH = o.power !== undefined ? 64 : 0;
+    const len = String(f.text || '').length, share = Math.min(o.maxShare || 0.62, Math.max(o.textShare || 0.36, (o.textShare || 0.36) + (len - 80) / 500)); // long text: smaller picture area
+    const textH = Math.max(90, h * share), bottomH = o.power ? 64 : 0;
     const textTop = y + h - bottomH - (bottomH ? 12 : 0) - textH;
     const typeY = textTop - 46;
     const nameRoom = w - r * 2 - 70, nameSize = Math.max(18, Math.min(44, nameH * 0.72, Math.floor(nameRoom / Math.max(1, width(name)))));
     const cx = o.costRight ? x + w - r - 6 : x + r + 6, nameX = o.costRight ? x + 22 : x + r * 2 + 26;
     const type = joined(f.card_type), race = joined(f.race);
-    const lineChars = (w - 64) / 25.6, rows = Math.max(1, Math.floor((textH - 18) / 31));
     let out = `<rect x="${x + 20}" y="${artTop}" width="${w - 40}" height="${Math.max(0, typeY - artTop - 8)}" rx="10" fill="#fff" fill-opacity=".22"/>`
       + `<rect x="${x + 20}" y="${nameY}" width="${w - 40}" height="${nameH}" rx="${nameH / 2}" fill="#fff" fill-opacity=".94"/>`
       + T(nameX, nameY + nameH / 2 + nameSize * 0.36, nameSize, name, { bold: 700 })
       + costCircle(cx, nameY + nameH / 2, r, f.cost, colors);
     // race: a thin strip just under the name, right-aligned (as on the real cards)
     if (race) {
-      const rs = Math.max(16, Math.min(22, Math.floor((w - 120) / Math.max(1, width(race))))), rw = Math.min(w - 60, width(race) * rs + 30);
+      const rs = Math.max(9, Math.min(22, (w - 90) / Math.max(1, width(race)))), rw = Math.min(w - 40, width(race) * rs + 28);
       out += `<rect x="${x + w - 20 - rw}" y="${artTop - 2}" width="${rw}" height="${rs + 12}" rx="4" fill="#111827" fill-opacity=".78"/>`
         + T(x + w - 34, artTop + rs + 1, rs, race, { anchor: 'end', fill: '#fff' });
     }
     if (type) out += `<rect x="${x + 20}" y="${typeY}" width="${Math.min(w - 40, 30 + width(type) * 25)}" height="38" rx="19" fill="#111827" fill-opacity=".85"/>` + T(x + 36, typeY + 27, 23, type, { bold: 700, fill: '#fff' });
     out += `<rect x="${x + 20}" y="${textTop}" width="${w - 40}" height="${textH}" rx="10" fill="#fff" fill-opacity=".95"/>`
-      + wrap(f.text || '', lineChars, rows).map((l, i) => T(x + 36, textTop + 36 + i * 31, 25, l)).join('');
+      + fitText(f.text || '', x + 36, textTop, w - 72, textH);
     if (bottomH) {
       const by = y + h - bottomH - 6;
       out += `<rect x="${x + 20}" y="${by}" width="${w - 40}" height="${bottomH}" rx="${bottomH / 2}" fill="#111827" fill-opacity=".88"/>`
@@ -128,8 +140,8 @@
     } else if (twin && faceIndex === 0) {
       // ツインパクト: creature on top, spell below (its cost on the right), power at the bottom.
       url = svgUrl(W, H, frame(W, H, allColors)
-        + half(faces[0], names[0], 14, 14, W - 28, 452, { textShare: 0.3 })
-        + half(faces[1], names[1], 14, 474, W - 28, H - 488, { costRight: true, textShare: 0.32, power: faces[0].power || '' })
+        + half(faces[0], names[0], 14, 14, W - 28, 452, { textShare: 0.3, maxShare: 0.55 })
+        + half(faces[1], names[1], 14, 474, W - 28, H - 488, { costRight: true, textShare: 0.32, maxShare: 0.5, power: faces[0].power || '' })
       );
     } else {
       const i = Math.min(faceIndex, faces.length - 1), f = faces[i];
