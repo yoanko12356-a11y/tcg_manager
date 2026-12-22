@@ -96,7 +96,10 @@ async function loadCards() {
     const faceNameMap = (faceNameData && faceNameData.names) || {};
     
     // ★事前に各カードに正規化済みプロパティ（インデックス）を付与して高速化する！
-    allCards = rawCards.map(card => {
+    // 効果を選ぶ「▶」はiPhoneなどで絵文字（▶️）になってしまうので、文字の形（▶︎）で出るようにする
+    const textTriangle = t => (Array.isArray(t) ? t.map(textTriangle) : typeof t === 'string' ? t.replace(/▶[\uFE0E\uFE0F]?/g, '▶\uFE0E') : t);
+    allCards = rawCards.map(raw => {
+      const card = raw.text ? { ...raw, text: textTriangle(raw.text) } : raw;
       const faces = buildCardFaces(card);
       let civList = faces.flatMap(face => face.civilizations.flatMap(c => String(c).split('/')));
       civList = [...new Set(civList)];

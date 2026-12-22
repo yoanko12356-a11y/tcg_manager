@@ -7,7 +7,7 @@
   const W = 650, H = 908;
   const CIV = { 光: '#e9c53a', 水: '#3d8fd6', 闇: '#4a4658', 火: '#d9463a', 自然: '#3c9a4e', ゼロ: '#9aa3ae' };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const width = s => [...String(s)].reduce((w, ch) => w + (/[\u0000-\u00ff\uff61-\uff9f]/.test(ch) ? 0.62 : 1), 0);
+  const width = s => [...String(s)].reduce((w, ch) => w + (/[\uFE0E\uFE0F]/.test(ch) ? 0 : /[\u0000-\u00ff\uff61-\uff9f]/.test(ch) ? 0.62 : 1), 0);
   const title = name => String(name || '').replace(/[(（][^()（）]*[)）]\s*$/, '').trim();
 
   // The whole text in the box: the biggest font size (25 down to 9) at which every line fits.
