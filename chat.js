@@ -708,32 +708,42 @@
       window.TCGEndless.fill(grid, hits, card => { const ci = cardInfo(card); return pickTile(ci, picked.some(p => p.key === ci.key), card); }, { shown: limit, count: n => { limit = n; } });
     }
     function request() { limit = 60; clearTimeout(timer); timer = setTimeout(update, 150); }
+    // opts.holdPick (deck suggestions): tapping a card opens its detail; long press + slide up picks it,
+    // slide down takes it out again. Otherwise tapping a card picks / unpicks it.
+    const tileInfo = new WeakMap();
+    function toggle(ci, want) {
+      const i = picked.findIndex(p => p.key === ci.key);
+      if (want === false || (want === undefined && i >= 0)) { if (i >= 0) picked.splice(i, 1); else return; }
+      else if (i >= 0) return;
+      else if (picked.length >= max) { info.textContent = `選べるのは${max}種類までです。`; return; }
+      else picked.push(ci);
+      const keep = grid.scrollTop; update(); grid.scrollTop = keep;
+    }
+    function showDetail(ci, card) {
+      if (typeof openCardModal !== 'function' || !card) return;
+      const snap = window.TCGDeckCore ? window.TCGDeckCore.snapshot(card) : {};
+      openCardModal({ image: card.image_url || ci.image || '', name: card.name, code: snap.product_code || ci.code || '', price: '¥—', cardData: card });
+    }
     function pickTile(ci, on, card) {
-      const tile = btn('', 'chat-pick' + (on ? ' is-picked' : ''), () => {
-        const i = picked.findIndex(p => p.key === ci.key);
-        if (i >= 0) picked.splice(i, 1);
-        else if (picked.length >= max) { info.textContent = `選べるのは${max}種類までです。`; return; }
-        else picked.push(ci);
-        const keep = grid.scrollTop; update(); grid.scrollTop = keep;
-      }, `${ci.name}を${on ? '外す' : '選ぶ'}`);
+      const tile = btn('', 'chat-pick' + (on ? ' is-picked' : ''), () => (opts.holdPick ? showDetail(ci, card) : toggle(ci)),
+        opts.holdPick ? `${ci.name}の詳細` : `${ci.name}を${on ? '外す' : '選ぶ'}`);
+      tileInfo.set(tile, ci);
       const img = el('img'); img.alt = ''; img.loading = 'lazy'; if (ci.image) img.src = ci.image;
       img.addEventListener('error', () => img.removeAttribute('src'), { once: true });
       tile.append(img, el('span', 'chat-pick-code', ci.code), el('span', 'chat-card-name', ci.name));
       if (owned.has(ci.full)) tile.append(el('span', 'chat-pick-owned', `所持${owned.get(ci.full)}`));
       if (on) tile.append(el('span', 'chat-pick-check', '✓'));
-      // Tapping the tile picks it; the ⓘ button opens the card detail (shown above this dialog).
-      const wrap = el('div', 'chat-pick-wrap');
-      const more = btn('i', 'chat-pick-info', () => {
-        if (typeof openCardModal !== 'function' || !card) return;
-        const snap = window.TCGDeckCore ? window.TCGDeckCore.snapshot(card) : {};
-        openCardModal({ image: card.image_url || ci.image || '', name: card.name, code: snap.product_code || ci.code || '', price: '¥—', cardData: card });
-      }, `${ci.name}の詳細`);
-      wrap.append(tile, more);
-      return wrap;
+      return tile;
     }
+    if (opts.holdPick && window.TCGHoldSwipe) window.TCGHoldSwipe.attach(grid, {
+      selector: '.chat-pick',
+      hint: t => { const on = t.classList.contains('is-picked'); return { up: on ? '▲ 選択中' : '▲ 選ぶ', down: on ? '▼ 外す' : '▼ —', downOff: !on }; },
+      step: (t, dir) => { const ci = tileInfo.get(t); if (ci) toggle(ci, dir > 0); }
+    });
     query.addEventListener('input', request);
     const body = el('div', 'chat-picker-body');
-    body.append(queryRow, civs, ownedBox, options, info, grid);
+    const holdNote = el('p', 'hold-note', '長押し：上で選ぶ・下で外す（タップで詳細）'); holdNote.hidden = !opts.holdPick;
+    body.append(queryRow, civs, ownedBox, options, holdNote, info, grid);
     dialog.append(head, tray, body, foot);
     update();
     dialog.showModal();

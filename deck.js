@@ -434,7 +434,7 @@
     if (options.touch !== false) touchDraggable(node, data);
   }
   // デッキのカード（スマホ）：長押しするとカードの上下に ▲＋1 / ▼−1 が出る。上で1枚増やし、下で1枚減らす（0で外れる）。
-  // すぐに指を動かした時は普通のスクロール。カードを探す側も同じ（横に動かすと引っぱってデッキに入れられる）。
+  // すぐに指を動かした時は普通のスクロール。カードを探す側も同じ操作（hold-swipe.js）。
   function setupDeckSwipe(grid) {
     const HOLD_MS = 220, MOVE_TOLERANCE = 8, TRIGGER = 44;
     let g = null, suppressClick = false;
@@ -482,60 +482,23 @@
   // Phones do not drag with HTML5 drag-and-drop, so a long press (about 0.35s) starts a finger drag.
   // Moving the finger before that scrolls the page as usual.
   let touchDrag = null;
-  // Cards to add (phones): a long press shows ▲＋1 / ▼−1 – slide up to put one in the deck, down to take
-  // one out (as with the deck's own cards). Sliding sideways instead picks the card up to drag it into
-  // the deck (or into the 超次元 etc. zones) as before.
   function touchDraggable(node, data) {
-    const HOLD = 350, TRIGGER = 44, SIDEWAYS = 14;
-    let timer = null, start = null, held = false, mode = '', dy = 0;
+    let timer = null, start = null;
     const cancelTimer = () => { if (timer) { clearTimeout(timer); timer = null; } };
-    const counting = data.kind === 'catalog';
-    const clearHold = () => {
-      node.classList.remove('is-swipe-held', 'is-swipe-up', 'is-swipe-down'); node.style.transform = '';
-      node.querySelector('.swipe-hint')?.remove();
-    };
     node.addEventListener('touchstart', e => {
       if (e.touches.length !== 1 || touchDrag) return;
-      start = { x: e.touches[0].clientX, y: e.touches[0].clientY }; held = false; mode = ''; dy = 0;
-      timer = setTimeout(() => {
-        timer = null;
-        if (!counting || !draft) { beginTouchDrag(node, data, start); return; }
-        held = true; node.classList.add('is-swipe-held');
-        const n = C.count(draft, data.key), hint = el('div', 'swipe-hint'); hint.setAttribute('aria-hidden', 'true');
-        hint.append(el('span', 'swipe-up', '▲ ＋1'), el('span', 'swipe-down' + (n ? '' : ' is-off'), n ? (n <= 1 ? '▼ 外す' : '▼ −1') : '▼ 0枚'),
-          el('span', 'swipe-side', '◀ ▶ 引っぱる'));
-        node.append(hint); navigator.vibrate?.(15);
-      }, HOLD);
+      start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      timer = setTimeout(() => { timer = null; beginTouchDrag(node, data, start); }, 350);
     }, { passive: true });
     node.addEventListener('touchmove', e => {
       const t = e.touches[0];
       if (touchDrag) { e.preventDefault(); moveTouchDrag(t.clientX, t.clientY); return; }
-      const mx = t.clientX - start.x, my = t.clientY - start.y;
-      if (timer && Math.hypot(mx, my) > 8) cancelTimer();
-      if (!held) return;
-      e.preventDefault();
-      if (!mode && Math.abs(mx) > SIDEWAYS && Math.abs(mx) > Math.abs(my)) { // sideways: drag it
-        clearHold(); held = false; beginTouchDrag(node, data, { x: t.clientX, y: t.clientY }); return;
-      }
-      if (Math.abs(my) > 8) mode = 'count';
-      dy = my;
-      const lim = TRIGGER + 16;
-      node.style.transform = `translateY(${Math.max(-lim, Math.min(my, lim))}px)`;
-      node.classList.toggle('is-swipe-up', my <= -TRIGGER); node.classList.toggle('is-swipe-down', my >= TRIGGER);
+      if (timer && Math.hypot(t.clientX - start.x, t.clientY - start.y) > 8) cancelTimer();
     }, { passive: false });
-    const end = e => {
-      cancelTimer();
-      if (touchDrag) { e.preventDefault(); finishTouchDrag(e.type === 'touchend'); return; }
-      if (!held) return;
-      held = false; clearHold(); e.preventDefault(); // a hold never also adds the card by tapping
-      if (e.type === 'touchend' && Math.abs(dy) >= TRIGGER) {
-        if (dy < 0) stepCard(data.key, 1, data.face);
-        else if (C.count(draft, data.key) > 0) stepCard(data.key, -1);
-      }
-    };
+    const end = e => { cancelTimer(); if (touchDrag) { e.preventDefault(); finishTouchDrag(e.type === 'touchend'); } };
     node.addEventListener('touchend', end);
     node.addEventListener('touchcancel', end);
-    node.addEventListener('contextmenu', e => { if (timer || touchDrag || held) e.preventDefault(); });
+    node.addEventListener('contextmenu', e => { if (timer || touchDrag) e.preventDefault(); });
   }
   function beginTouchDrag(node, data, at) {
     if (!draft) return;
@@ -971,7 +934,8 @@
       const faceName = (face && (card._faces[face] || {}).name) || C.title(card);
       const key = C.cardKey(card), item = el('div', 'deck-search-card'); item.dataset.cardKey = key;
       const add = button('', 'deck-search-add', () => showCard(key, face), faceName + 'の詳細を表示');
-      makeDraggable(add, { kind: 'catalog', key, face });
+      makeDraggable(add, { kind: 'catalog', key, face }, { touch: false }); // fingers: long press + up/down instead
+      add.dataset.face = String(face || 0);
       const pic = image(face ? { name: card.name, image_url: window.TCGCardFaces.faceImage(card, face) } : card, '', face ? card : null);
       add.append(pic,
         el('span', 'deck-search-code', C.snapshot(card).product_code), el('span', 'deck-search-name', faceName));
@@ -1071,6 +1035,14 @@
     }));
     const grid = $('deck-copies'), catalogPane = $('deck-catalog');
     setupDeckSwipe(grid);
+    // 「カードを探す」側（スマホ）：長押しして上で1枚入れる、下で1枚抜く。
+    window.TCGHoldSwipe?.attach($('deck-search-results'), {
+      selector: '.deck-search-add',
+      hint: node => { const key = node.closest('[data-card-key]')?.dataset.cardKey, n = draft && key ? C.count(draft, key) : 0;
+        return { up: '▲ ＋1', down: n ? (n <= 1 ? '▼ 外す' : '▼ −1') : '▼ 0枚', downOff: !n }; },
+      step: (node, dir) => { const key = node.closest('[data-card-key]')?.dataset.cardKey; if (!key || !draft) return;
+        if (dir > 0) stepCard(key, 1, Number(node.dataset.face) || 0); else if (C.count(draft, key) > 0) stepCard(key, -1); }
+    });
     grid.addEventListener('dragover', e => {
       if (activeDrag?.kind === 'catalog') { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; grid.classList.add('is-drag-over'); }
     });

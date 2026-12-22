@@ -901,10 +901,16 @@
     });
     body.append(outGrid);
     body.append(el('h4', '', '入れるカード（IN）'));
+    // Phones: long press a card, slide up for one more, down for one fewer (tapping it opens the detail).
+    const holdSteps = grid => window.TCGHoldSwipe?.attach(grid, {
+      selector: '.suggest-pick',
+      hint: t => { const n = Number(t.querySelector('.suggest-count, .suggest-stepper span')?.textContent) || 0; return { up: '▲ ＋1', down: n ? '▼ −1' : '▼ 0枚', downOff: !n }; },
+      step: (t, dir) => t.querySelector(`.suggest-step[aria-label="${dir > 0 ? '1枚増やす' : '1枚減らす'}"]`)?.click()
+    });
     const inGrid = el('div', 'suggest-pick-grid');
     const pick = btn('＋ カードを選ぶ', 'share-secondary', () => {
       if (!window.TCGCardPicker) return;
-      window.TCGCardPicker.open({ max: 20, title: '入れるカードを選ぶ', initial: [...ins.values()].map(i => i.info),
+      window.TCGCardPicker.open({ max: 20, title: '入れるカードを選ぶ', holdPick: true, initial: [...ins.values()].map(i => i.info),
         doneLabel: n => `${n}種類を選ぶ`, emptyLabel: '選ばない',
         onDone: list => { const next = new Map(); list.forEach(info => next.set(info.key, ins.get(info.key) || { info, count: 1 })); ins.clear(); next.forEach((v, k) => ins.set(k, v)); drawIns(); refresh(); } });
     });
@@ -918,6 +924,8 @@
       });
     }
     body.append(inGrid, pick);
+    holdSteps(outGrid); holdSteps(inGrid);
+    body.querySelectorAll('h4').forEach(h => { if (/（OUT）|（IN）/.test(h.textContent)) h.append(el('span', 'hold-note-inline', '長押し：上下で枚数を増減')); });
     const reason = el('textarea', 'suggest-why'); reason.maxLength = 500; reason.rows = 3; reason.placeholder = '提案の理由（例：序盤の動きを安定させたい）';
     body.append(el('h4', '', '理由'), reason);
     // Also tell the group's chat (the one that is open, else the first group we share the deck in).

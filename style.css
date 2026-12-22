@@ -2581,22 +2581,15 @@ button.chat-quote { cursor: pointer; }
 }
 .pull-reload.on { opacity: .95; margin-top: env(safe-area-inset-top, 0px); }
 .suggest-pick img.suggest-pick-open { cursor: pointer; }
-.chat-pick-wrap { position: relative; min-width: 0; display: flex; }
-.chat-pick-wrap > .chat-pick { flex: 1; }
-.chat-pick-info {
-  position: absolute; top: 6px; left: 6px; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%;
-  background: rgba(15, 23, 42, .72); color: #fff; font: italic 700 15px/26px Georgia, serif; cursor: pointer;
-  box-shadow: 0 1px 3px rgba(0,0,0,.3);
-}
-.chat-pick-info::after { content: ''; position: absolute; inset: -8px; } /* bigger tap area */
-/* Tips (tips.js): shown once, just under the header */
-.tcg-tip {
-  position: fixed; left: 12px; right: 12px; top: calc(64px + env(safe-area-inset-top, 0px)); z-index: 2500;
-  display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px;
-  background: #1f2937; color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.25);
-  transform: translateY(-16px); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
-}
-.tcg-tip.on { transform: none; opacity: 1; pointer-events: auto; }
-.tcg-tip-label { flex: none; padding: 2px 8px; border-radius: 999px; background: #facc15; color: #1f2937; font-size: 11px; font-weight: 800; }
-.tcg-tip-text { flex: 1; margin: 0; font-size: 13px; line-height: 1.45; }
-.tcg-tip-ok { flex: none; border: 0; border-radius: 999px; padding: 6px 12px; background: #fff; color: #1f2937; font-weight: 700; font-size: 13px; }
+
+/* Long press + slide (hold-swipe.js) */
+.is-swipe-held { position: relative; z-index: 4; }
+.hold-swipe-hint { position: absolute; inset: 4px 0 22%; z-index: 3; display: flex; flex-direction: column; justify-content: space-between; align-items: center; pointer-events: none; }
+.hold-swipe-hint span { padding: 2px 8px; border-radius: 999px; background: #1e293bdd; color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap; transition: background .15s, transform .15s; }
+.hold-swipe-hint .is-off { background: #64748bdd; font-weight: 500; }
+.is-swipe-up > .hold-swipe-hint .swipe-up { background: #2563eb; transform: scale(1.12); }
+.is-swipe-down > .hold-swipe-hint .swipe-down:not(.is-off) { background: #dc2626; transform: scale(1.12); }
+/* the small grey "long press" notes */
+.hold-note { margin: 4px 2px 0; font-size: 12px; color: #64748b; }
+.hold-note-inline { margin-left: 8px; font-size: 11px; font-weight: 400; color: #64748b; }
+@media (pointer: fine) { .hold-note, .hold-note-inline { display: none; } }

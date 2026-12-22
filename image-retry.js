@@ -84,6 +84,8 @@
   }, { passive: true });
   document.addEventListener('touchmove', e => {
     if (startY === null) return;
+    // a long press on a card (sliding it up / down) or a drag is not a pull
+    if (e.defaultPrevented || document.querySelector('.is-swipe-held, .deck-touch-dragging')) { startY = null; hide(); return; }
     pulled = e.touches[0].clientY - startY;
     if (pulled < 15) { hide(); return; }
     show(pulled >= PULL ? '↻ 離して画像を再読み込み' : '↓ 引っぱって画像を再読み込み', pulled);
