@@ -97,7 +97,7 @@ async function loadCards() {
     
     // ★事前に各カードに正規化済みプロパティ（インデックス）を付与して高速化する！
     // 効果を選ぶ「▶」はiPhoneなどで絵文字（▶️）になってしまうので、文字の形（▶︎）で出るようにする
-    const textTriangle = t => (Array.isArray(t) ? t.map(textTriangle) : typeof t === 'string' ? t.replace(/▶[\uFE0E\uFE0F]?/g, '▶\uFE0E') : t);
+    const textTriangle = t => (Array.isArray(t) ? t.map(textTriangle) : typeof t === 'string' ? t.replace(/([▶◀▪])[\uFE0E\uFE0F]?/g, '$1\uFE0E') : t);
     allCards = rawCards.map(raw => {
       const card = raw.text ? { ...raw, text: textTriangle(raw.text) } : raw;
       const faces = buildCardFaces(card);
@@ -1150,7 +1150,7 @@ function renderModalCardText(card, faceIndex) {
     }
     const text = document.createElement('p');
     text.className = 'card-text-face-body';
-    text.textContent = face.text;
+    if (window.TCGCardText) window.TCGCardText.fill(text, face.text); else text.textContent = face.text; // mana marks like [lwn05]
     faceEl.appendChild(text);
     container.appendChild(faceEl);
   });

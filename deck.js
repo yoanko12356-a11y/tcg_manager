@@ -721,7 +721,8 @@
       row([['th','種族'],['td',face.race,3]]);
       specs.append(table);
     });
-    $('deck-dialog-text').textContent = faces.map(f => f.text || '').filter(Boolean).join('\n\n') || 'テキスト情報がありません。';
+    const deckText = faces.map(f => f.text || '').filter(Boolean).join('\n\n') || 'テキスト情報がありません。';
+    if (window.TCGCardText) window.TCGCardText.fill($('deck-dialog-text'), deckText); else $('deck-dialog-text').textContent = deckText;
   }
   function refreshQuantity() {
     if (!draft || !selected) return;

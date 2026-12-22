@@ -10,36 +10,73 @@
   const width = s => [...String(s)].reduce((w, ch) => w + (/[\uFE0E\uFE0F]/.test(ch) ? 0 : /[\u0000-\u00ff\uff61-\uff9f]/.test(ch) ? 0.62 : 1), 0);
   const title = name => String(name || '').replace(/[(（][^()（）]*[)）]\s*$/, '').trim();
 
-  // The whole text in the box: the biggest font size (25 down to 9) at which every line fits.
-  function fitText(text, x, top, boxW, boxH) {
-    let size = 25, lines = [];
-    for (; size >= 9; size -= 1) {
-      lines = wrap(text, boxW / size - 1, Infinity); // −1: room for a 、。 hanging at the end
-      if (lines.length * size * 1.28 <= boxH - size * 0.6) break;
-    }
-    if (size < 9) { size = 9; lines = wrap(text, boxW / size - 1, Math.floor((boxH - 6) / (size * 1.28))); }
-    const lh = size * 1.28;
-    return lines.map((l, i) => T(x, top + size * 1.05 + 4 + i * lh, size, l)).join('');
-  }
-  // Breaks text into lines of at most `max` (in full-width characters); keeps at most `rows` lines.
-  function wrap(text, max, rows) {
+  // Text as units: one per character, plus one per mana mark ([lwn05]) or other mark ({GS}) (card-text.js).
+  function units(text) {
+    const toks = window.TCGCardText ? window.TCGCardText.tokens(text) : [{ type: 'text', value: String(text || '') }];
     const out = [];
-    for (const para of String(text || '').split(/\n/)) {
-      let line = '', w = 0;
-      for (const ch of para) {
-        const cw = width(ch);
-        // keep 、。）」 and digits that continue a number off the start of a line
-        const hang = w + cw <= max + 1 && (/[、。，．）」』】！？ー…]/.test(ch) || (/[0-9]/.test(ch) && /[0-9+]$/.test(line)));
-        if (w + cw > max && !hang) { out.push(line); line = ''; w = 0; }
-        line += ch; w += cw;
-      }
-      out.push(line);
-      if (out.length > rows) break; // (rows may be Infinity)
+    for (const t of toks) {
+      if (t.type === 'text') for (const ch of t.value) out.push({ ch, w: ch === '\n' ? 0 : width(ch) });
+      else if (t.type === 'mana') out.push({ mana: t, w: 1.3 });
+      else out.push({ mark: t, w: width(t.label) * 0.8 + 0.7 });
     }
-    if (out.length > rows) { out.length = rows; out[rows - 1] = out[rows - 1].replace(/.{0,1}$/, '…'); }
     return out;
   }
-
+  // Breaks the units into lines no wider than `max` (in full-width characters); at most `rows` lines.
+  function wrapUnits(list, max, rows) {
+    const out = []; let line = [], w = 0;
+    const push = () => { out.push(line); line = []; w = 0; };
+    for (const u of list) {
+      if (u.ch === '\n') { push(); continue; }
+      const prev = line.length ? line[line.length - 1].ch || '' : '';
+      const hang = w + u.w <= max + 1 && u.ch && (/[、。，．）」』】！？ー…]/.test(u.ch) || (/[0-9]/.test(u.ch) && /[0-9+]/.test(prev)));
+      if (w + u.w > max && line.length && !hang) push();
+      line.push(u); w += u.w;
+    }
+    push();
+    if (out.length > rows) { out.length = rows; out[rows - 1].push({ ch: '…', w: 1 }); }
+    return out;
+  }
+  function drawLine(line, x, y, size) {
+    let out = '', run = '', runW = 0, at = x;
+    const flush = () => {
+      if (!run) return;
+      out += `<text x="${at.toFixed(1)}" y="${y.toFixed(1)}" font-family="sans-serif" font-size="${size}" fill="#111827" textLength="${(runW * size).toFixed(1)}" lengthAdjust="spacingAndGlyphs">${esc(run)}</text>`;
+      at += runW * size; run = ''; runW = 0;
+    };
+    for (const u of line) {
+      if (u.ch !== undefined) { if (!/[\uFE0E\uFE0F]/.test(u.ch) || run) { run += u.ch; runW += u.w; } continue; }
+      flush();
+      const cy = y - size * 0.34, uw = u.w * size;
+      if (u.mana) {
+        const r = size * 0.56, cx = at + uw / 2, cs = u.mana.colors;
+        out += cs.length === 1 ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${cs[0]}"/>` : cs.map((c, i) => {
+          const a0 = -Math.PI / 2 + (i / cs.length) * 2 * Math.PI, a1 = -Math.PI / 2 + ((i + 1) / cs.length) * 2 * Math.PI;
+          const p = a => `${(cx + r * Math.cos(a)).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`;
+          return `<path d="M${cx.toFixed(1)} ${cy.toFixed(1)}L${p(a0)}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${p(a1)}Z" fill="${c}"/>`;
+        }).join('');
+        out += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#fff" stroke-width="${size * 0.08}"/>`
+          + `<text x="${cx}" y="${cy + size * 0.27}" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="${size * 0.75}" fill="#fff" stroke="#111827" stroke-width="${size * 0.07}" paint-order="stroke">${esc(u.mana.cost)}</text>`;
+      } else {
+        out += `<rect x="${at + size * 0.1}" y="${cy - size * 0.5}" width="${uw - size * 0.2}" height="${size}" rx="${size * 0.18}" fill="#1f2937"/>`
+          + `<text x="${at + uw / 2}" y="${cy + size * 0.28}" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="${size * 0.72}" fill="#fff" textLength="${Math.max(1, uw - size * 0.5).toFixed(1)}" lengthAdjust="spacingAndGlyphs">${esc(u.mark.label)}</text>`;
+      }
+      at += uw;
+    }
+    flush();
+    return out;
+  }
+  // The whole text in the box: the biggest font size (25 down to 9) at which every line fits.
+  function fitText(text, x, top, boxW, boxH) {
+    const list = units(text);
+    let size = 25, lines = [];
+    for (; size >= 9; size -= 1) {
+      lines = wrapUnits(list, boxW / size - 1, Infinity); // −1: room for a 、。 hanging at the end
+      if (lines.length * size * 1.28 <= boxH - size * 0.6) break;
+    }
+    if (size < 9) { size = 9; lines = wrapUnits(list, boxW / size - 1, Math.floor((boxH - 6) / (size * 1.28))); }
+    const lh = size * 1.28;
+    return lines.map((l, i) => drawLine(l, x, top + size * 1.05 + 4 + i * lh, size)).join('');
+  }
   const byImage = new Map(); let indexed = 0;
   function lookup(src) {
     const list = typeof allCards !== 'undefined' ? allCards : [];
