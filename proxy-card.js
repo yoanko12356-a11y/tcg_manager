@@ -45,38 +45,96 @@
   }
 
   const cache = new Map();
+  const T = (x, y, size, text, o = {}) => `<text x="${x}" y="${y}" font-family="sans-serif" font-size="${size}"${o.bold ? ` font-weight="${o.bold}"` : ''}${o.anchor ? ` text-anchor="${o.anchor}"` : ''} fill="${o.fill || '#111827'}">${esc(text)}</text>`;
+  const civColors = f => (f.civilizations && f.civilizations.length ? f.civilizations : ['ゼロ']).map(c => CIV[c] || CIV.ゼロ);
+  const joined = v => (Array.isArray(v) ? v.join('/') : (v || ''));
+  // The cost in a circle split into the colours of its civilizations.
+  function costCircle(cx, cy, r, cost, colors) {
+    let fill;
+    if (colors.length === 1) fill = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${colors[0]}"/>`;
+    else fill = colors.map((c, i) => {
+      const a0 = -Math.PI / 2 + (i / colors.length) * 2 * Math.PI, a1 = -Math.PI / 2 + ((i + 1) / colors.length) * 2 * Math.PI;
+      const p = a => `${(cx + r * Math.cos(a)).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`;
+      return `<path d="M${cx} ${cy}L${p(a0)}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${p(a1)}Z" fill="${c}"/>`;
+    }).join('');
+    const size = String(cost || '').length > 1 ? r * 0.85 : r * 1.08;
+    return fill + `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#fff" stroke-width="${r * 0.15}"/>`
+      + `<text x="${cx}" y="${cy + size * 0.36}" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="${size}" fill="#fff" stroke="#111827" stroke-width="${size * 0.06}" paint-order="stroke">${esc(cost)}</text>`;
+  }
+  function frame(w, h, colors) {
+    const stops = (colors.length === 1 ? [colors[0], colors[0]] : colors).map((c, i, a) => `<stop offset="${i / (a.length - 1)}" stop-color="${c}"/>`).join('');
+    return `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0">${stops}</linearGradient></defs>`
+      + `<rect width="${w}" height="${h}" rx="30" fill="#1b1b22"/><rect x="14" y="14" width="${w - 28}" height="${h - 28}" rx="22" fill="url(#g)"/>`;
+  }
+  // One face drawn in the box x, y, w, h: name bar with the cost circle (left, or right with costRight),
+  // picture area, type badge, text. power: drawn in a bar at the bottom of the box.
+  function half(f, name, x, y, w, h, o = {}) {
+    const colors = civColors(f), r = Math.min(46, h * 0.09);
+    const nameH = r * 1.35, nameY = y + 14, artTop = nameY + nameH + 10;
+    const textH = Math.max(90, h * (o.textShare || 0.36)), bottomH = o.power !== undefined ? 64 : 0;
+    const textTop = y + h - bottomH - (bottomH ? 12 : 0) - textH;
+    const typeY = textTop - 46;
+    const nameRoom = w - r * 2 - 70, nameSize = Math.max(18, Math.min(44, nameH * 0.72, Math.floor(nameRoom / Math.max(1, width(name)))));
+    const cx = o.costRight ? x + w - r - 6 : x + r + 6, nameX = o.costRight ? x + 22 : x + r * 2 + 26;
+    const type = joined(f.card_type), race = joined(f.race);
+    const lineChars = (w - 64) / 25.6, rows = Math.max(1, Math.floor((textH - 18) / 31));
+    let out = `<rect x="${x + 20}" y="${artTop}" width="${w - 40}" height="${Math.max(0, typeY - artTop - 8)}" rx="10" fill="#fff" fill-opacity=".22"/>`
+      + `<rect x="${x + 20}" y="${nameY}" width="${w - 40}" height="${nameH}" rx="${nameH / 2}" fill="#fff" fill-opacity=".94"/>`
+      + T(nameX, nameY + nameH / 2 + nameSize * 0.36, nameSize, name, { bold: 700 })
+      + costCircle(cx, nameY + nameH / 2, r, f.cost, colors);
+    // race: a thin strip just under the name, right-aligned (as on the real cards)
+    if (race) {
+      const rs = Math.max(16, Math.min(22, Math.floor((w - 120) / Math.max(1, width(race))))), rw = Math.min(w - 60, width(race) * rs + 30);
+      out += `<rect x="${x + w - 20 - rw}" y="${artTop - 2}" width="${rw}" height="${rs + 12}" rx="4" fill="#111827" fill-opacity=".78"/>`
+        + T(x + w - 34, artTop + rs + 1, rs, race, { anchor: 'end', fill: '#fff' });
+    }
+    if (type) out += `<rect x="${x + 20}" y="${typeY}" width="${Math.min(w - 40, 30 + width(type) * 25)}" height="38" rx="19" fill="#111827" fill-opacity=".85"/>` + T(x + 36, typeY + 27, 23, type, { bold: 700, fill: '#fff' });
+    out += `<rect x="${x + 20}" y="${textTop}" width="${w - 40}" height="${textH}" rx="10" fill="#fff" fill-opacity=".95"/>`
+      + wrap(f.text || '', lineChars, rows).map((l, i) => T(x + 36, textTop + 36 + i * 31, 25, l)).join('');
+    if (bottomH) {
+      const by = y + h - bottomH - 6;
+      out += `<rect x="${x + 20}" y="${by}" width="${w - 40}" height="${bottomH}" rx="${bottomH / 2}" fill="#111827" fill-opacity=".88"/>`
+        + (o.power ? T(x + 44, by + 44, 42, o.power, { bold: 800, fill: '#fff' }) : '');
+    }
+    return out;
+  }
+  const faceNames = (card, faces) => {
+    const parts = title(card.name).split(/\s*\/\s*/);
+    return faces.map((f, i) => f.name || parts[i] || parts[0]);
+  };
+  const svgUrl = (w, h, body) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${body}</svg>`);
+
   function draw(card, faceIndex) {
     const key = card.id + ':' + faceIndex;
     if (cache.has(key)) return cache.get(key);
     const faces = typeof buildCardFaces === 'function' ? buildCardFaces(card) : [card];
-    const f = faces[Math.min(faceIndex, faces.length - 1)] || {};
-    const civs = (f.civilizations && f.civilizations.length ? f.civilizations : ['ゼロ']).map(c => CIV[c] || CIV.ゼロ);
-    let name = title(card.name);
-    if (faces.length > 1 && f.name) name = f.name; else if (faces.length > 1) name = name.split(/\s*\/\s*/)[faceIndex] || name;
-    const nameSize = Math.max(26, Math.min(44, Math.floor(470 / Math.max(1, width(name)))));
-    const type = Array.isArray(f.card_type) ? f.card_type.join('/') : (f.card_type || '');
-    const race = Array.isArray(f.race) ? f.race.join('/') : (f.race || '');
-    const power = f.power || '';
-    const lines = wrap(f.text || '', 20.5, 9);
-    const stops = civs.map((c, i) => `<stop offset="${civs.length === 1 ? 0 : i / (civs.length - 1)}" stop-color="${c}"/>`).join('');
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
-<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0">${stops}${civs.length === 1 ? `<stop offset="1" stop-color="${civs[0]}"/>` : ''}</linearGradient></defs>
-<rect width="${W}" height="${H}" rx="34" fill="#1b1b22"/>
-<rect x="16" y="16" width="${W - 32}" height="${H - 32}" rx="24" fill="url(#g)"/>
-<rect x="34" y="104" width="${W - 68}" height="330" rx="10" fill="#f8fafc" fill-opacity=".86"/>
-<text x="${W / 2}" y="282" text-anchor="middle" font-family="sans-serif" font-size="30" fill="#94a3b8">イラストなし</text>
-<rect x="34" y="30" width="${W - 68}" height="62" rx="31" fill="#fff" fill-opacity=".94"/>
-<circle cx="74" cy="61" r="46" fill="${civs[0]}" stroke="#fff" stroke-width="7"/>
-<text x="74" y="78" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="${String(f.cost || '').length > 1 ? 40 : 50}" fill="#fff">${esc(f.cost)}</text>
-<text x="134" y="${61 + nameSize * 0.36}" font-family="sans-serif" font-weight="700" font-size="${nameSize}" fill="#111827">${esc(name)}</text>
-${type ? `<rect x="34" y="448" width="${Math.min(W - 68, 30 + width(type) * 26)}" height="40" rx="20" fill="#111827" fill-opacity=".85"/><text x="50" y="476" font-family="sans-serif" font-weight="700" font-size="24" fill="#fff">${esc(type)}</text>` : ''}
-<rect x="34" y="498" width="${W - 68}" height="308" rx="10" fill="#fff" fill-opacity=".95"/>
-${lines.map((l, i) => `<text x="52" y="${538 + i * 31}" font-family="sans-serif" font-size="25" fill="#111827">${esc(l)}</text>`).join('\n')}
-<rect x="34" y="818" width="${W - 68}" height="58" rx="29" fill="#111827" fill-opacity=".88"/>
-${power ? `<text x="58" y="858" font-family="sans-serif" font-weight="800" font-size="34" fill="#fff">${esc(power)}</text>` : ''}
-<text x="${W - 58}" y="856" text-anchor="end" font-family="sans-serif" font-size="${Math.max(18, Math.min(26, Math.floor(380 / Math.max(1, width(race)))))}" fill="#e5e7eb">${esc(race)}</text>
-</svg>`;
-    const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    const names = faceNames(card, faces);
+    const allColors = [...new Set(faces.flatMap(civColors))];
+    const isField = faces.some(f => /フィールド/.test(joined(f.card_type)));
+    const twin = faces.length === 2 && /呪文/.test(joined(faces[1].card_type)) && !/ドラグハート|サイキック|禁断/.test(joined(faces[0].card_type));
+    let url;
+    if (isField) {
+      // Fields are landscape; a two-sided one shows its other side upside down in the lower half.
+      const W2 = 908, H2 = 650;
+      if (faces.length > 1 && faceIndex === 0) {
+        url = svgUrl(W2, H2, frame(W2, H2, allColors)
+          + half(faces[0], names[0], 14, 14, W2 - 28, H2 / 2 - 14, { textShare: 0.42 })
+          + `<g transform="rotate(180 ${W2 / 2} ${H2 * 0.75})">${half(faces[1], names[1], 14, H2 / 2, W2 - 28, H2 / 2 - 14, { textShare: 0.42 })}</g>`
+          + `<line x1="34" y1="${H2 / 2}" x2="${W2 - 34}" y2="${H2 / 2}" stroke="#111827" stroke-width="4" stroke-opacity=".5"/>`);
+      } else {
+        const f = faces[Math.min(faceIndex, faces.length - 1)];
+        url = svgUrl(W2, H2, frame(W2, H2, civColors(f)) + half(f, names[Math.min(faceIndex, faces.length - 1)], 14, 14, W2 - 28, H2 - 28, { textShare: 0.36 }));
+      }
+    } else if (twin && faceIndex === 0) {
+      // ツインパクト: creature on top, spell below (its cost on the right), power at the bottom.
+      url = svgUrl(W, H, frame(W, H, allColors)
+        + half(faces[0], names[0], 14, 14, W - 28, 452, { textShare: 0.3 })
+        + half(faces[1], names[1], 14, 474, W - 28, H - 488, { costRight: true, textShare: 0.32, power: faces[0].power || '' })
+      );
+    } else {
+      const i = Math.min(faceIndex, faces.length - 1), f = faces[i];
+      url = svgUrl(W, H, frame(W, H, civColors(f)) + half(f, names[i], 14, 14, W - 28, H - 28, { textShare: 0.36, power: f.power || '' }));
+    }
     cache.set(key, url);
     return url;
   }
