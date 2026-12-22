@@ -4,17 +4,19 @@
      const back = TCGKeepImages(box);  … empty and redraw box …  back(); */
 (function () {
   'use strict';
+  // our own copies (image-mirror.js) are matched by the official address the list was drawn with
+  const key = src => (window.TCGImageMirror ? window.TCGImageMirror.official(src) : src);
   window.TCGKeepImages = function (box) {
     const ready = new Map();
     if (box) box.querySelectorAll('img[src]').forEach(img => {
       if (!img.complete || !img.naturalWidth) return;
-      const src = img.getAttribute('src');
+      const src = key(img.getAttribute('src'));
       if (ready.has(src)) ready.get(src).push(img); else ready.set(src, [img]);
     });
     return () => {
       if (!ready.size) return;
       box.querySelectorAll('img[src]').forEach(img => {
-        const list = ready.get(img.getAttribute('src')) || [], at = list.findIndex(old => !old.isConnected);
+        const list = ready.get(key(img.getAttribute('src'))) || [], at = list.findIndex(old => !old.isConnected);
         if (at < 0 || img.complete && img.naturalWidth && img.decoding === 'sync') return;
         const [old] = list.splice(at, 1);
         for (const { name } of [...old.attributes]) if (!img.hasAttribute(name)) old.removeAttribute(name);

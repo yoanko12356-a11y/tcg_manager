@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const BACK = 'images/card-back.jpg', PULL = 70;
-  const isCard = src => /dm\.takaratomy\.co\.jp/.test(src || '');
+  const isCard = src => /dm\.takaratomy\.co\.jp/.test(src || '') || !!window.TCGImageMirror?.isMirror(src);
   const plain = src => (src || '').replace(/([?&])tcgretry=\d+$/, '').replace(/[?&]$/, '');
   let round = 0;
 
@@ -39,7 +39,7 @@
     img.style.background = '';
   }, true);
 
-  const proxy = src => (window.TCGProxyCard ? window.TCGProxyCard.forImage(src) : '');
+  const proxy = src => (window.TCGProxyCard ? window.TCGProxyCard.forImage(window.TCGImageMirror ? window.TCGImageMirror.official(src) : src) : '');
   // While a card picture loads, the stand-in card shows behind it (the picture covers it once it arrives).
   function behind(img) {
     const src = img.getAttribute('src');
