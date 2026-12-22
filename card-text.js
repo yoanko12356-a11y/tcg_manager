@@ -1,6 +1,6 @@
 /* Card text from the official data writes the round mana marks as codes: [lwn05] = light/water/nature, cost 5
    (l 光, w 水, d 闇, f 火, n 自然, c 無色; the same letter twice = one civilization). Other marks are
-   written as [OL], [轟速], {GS}, {STP} …; some use {..} instead of [..]. This turns them into small marks.
+   written as [OL], [轟速], {GS}, {STP} …; some use {..} instead of [..]. See NAMES below. This turns them into small marks.
    TCGCardText.tokens(text) → [{ type: 'text', value } | { type: 'mana', colors, cost } | { type: 'mark', value }]
    TCGCardText.fill(element, text) – puts the text with the marks into an element (keeps line breaks via CSS). */
 (function () {
@@ -9,7 +9,14 @@
   const NAME = { l: '光', w: '水', d: '闇', f: '火', n: '自然', c: '無色' };
   // [..] and {..} are both used. Marks: shown as small labels (the real card has an icon there).
   const RE = /[\[{]\s*([lwdfnc]{1,5})\s*(\d{1,2})\s*[\]}]|\[([^\]\n]{1,12})\]|\{([^}\n]{1,12})\}/g;
-  const LABEL = { GS: 'G・ストライク', STP: 'S・トリガー・プラス', SG: 'シールド・ゴー', 'x+': 'EX+', xB: 'B', S: 'S', SF: 'SF', TT: 'TT', OL: 'OL' };
+  // Icon abilities (アイコン能力): the official data writes the icon as a code. A code that stands right before
+  // the ability's own name ({GS} G・ストライク) is left out; a code that points at an ability ("その[OL]能力")
+  // is shown with the ability's name. Japanese words like [轟速] (S級侵略[轟速]) stay as written.
+  const NAMES = { OL: 'バズレンダ', O: 'バズレンダ', 'x+': 'プラス', xB: 'スーパー・ボーナス', d: 'マナドライブ', S: 'サバイバー', P: 'キズナ',
+    o: 'O・ドライブ', SF: 'シールド・フォース', r: 'ターボラッシュ', h: 'スリリング・スリー', k: 'ナイト・マジック', TT: 'タップ', t: 'タップ',
+    GS: 'G・ストライク', STP: 'S・トリガー・プラス', SG: 'シールド・ゴー' };
+  const BEFORE_NAME = { GS: 'G・ストライク', STP: 'S・トリガー・プラス', SG: 'シールド・ゴー', 'Victory Icon': '（ビクトリー）', 'Vic Icon': '（ビクトリー）', 'M-souls': '【M・ソウル】' };
+  const DROP = new Set(['QR コード', 'QR Code']);
 
   function tokens(text) {
     const out = [], s = String(text || '');
@@ -21,8 +28,12 @@
         const letters = [...new Set(m[1].split(''))];
         out.push({ type: 'mana', colors: letters.map(l => COLOR[l]), names: letters.map(l => NAME[l]), cost: String(Number(m[2])) });
       } else {
-        const raw = (m[3] || m[4]).trim();
-        out.push({ type: 'mark', value: raw, label: LABEL[raw] && LABEL[raw].length <= 3 ? LABEL[raw] : raw, title: LABEL[raw] || raw });
+        const raw = (m[3] || m[4]).trim(), next = s.slice(RE.lastIndex).replace(/^\s+/, '');
+        if (DROP.has(raw) || (BEFORE_NAME[raw] && next.startsWith(BEFORE_NAME[raw]))) {
+          if (/^\s/.test(s.slice(RE.lastIndex)) && !next.startsWith('（')) RE.lastIndex += s.slice(RE.lastIndex).length - s.slice(RE.lastIndex).replace(/^[ \u3000]+/, '').length; // the space after it too
+        } else if (NAMES[raw]) out.push({ type: 'mark', value: raw, label: NAMES[raw], title: NAMES[raw] + '能力のアイコン' });
+        else if (/^[\u3040-\u30ff\u4e00-\u9fff]+$/.test(raw)) out.push({ type: 'text', value: `[${raw}]` });
+        else out.push({ type: 'mark', value: raw, label: raw, title: raw });
       }
       last = RE.lastIndex;
     }
