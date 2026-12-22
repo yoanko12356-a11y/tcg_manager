@@ -38,10 +38,11 @@
     img.loading = 'lazy';
     img.draggable = false;
     if (card.image_url || card.image || card.img) img.src = card.image_url || card.image || card.img;
-    else img.classList.add('deck-image-missing');
+    else { img.classList.add('deck-image-missing'); const p = window.TCGProxyCard?.draw?.(card, 0); if (p) img.src = p; }
     img.addEventListener('error', () => {
       if (fallback) { img.src = fallback.image_url || ''; img.dataset.front = '1'; return; }
-      img.src = CARD_BACK; img.classList.add('deck-image-missing'); // pull down to try again (image-retry.js)
+      img.src = window.TCGProxyCard?.forImage(img.dataset.cardSrc || '') || CARD_BACK; // stand-in card; pull down to try again (image-retry.js)
+      img.classList.add('deck-image-missing');
     }, { once: true });
     return img;
   }

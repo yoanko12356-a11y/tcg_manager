@@ -1,5 +1,6 @@
 /* Card pictures come one by one from the official site, which sometimes turns some down.
-   A picture that failed shows the card back and is tried again on its own a couple of times.
+   While a picture loads, and when it failed, a stand-in card drawn from the card data is shown
+   (proxy-card.js; the card back if the card is not known). A failed one is tried again on its own a couple of times.
    Pulling the screen down from the very top also asks again for every card picture that failed or has not arrived yet. */
 (function () {
   'use strict';
@@ -20,7 +21,8 @@
     if (img.dataset.cardSrc !== base) { img.dataset.cardSrc = base; img.dataset.tries = '0'; }
     const tries = Number(img.dataset.tries || 0);
     img.classList.add('img-failed');
-    img.src = BACK; // the screen's own handler may still swap in another picture
+    img.style.background = '';
+    img.src = proxy(base) || BACK; // the screen's own handler may still swap in another picture
     if (tries < WAIT.length) {
       e.stopImmediatePropagation();
       img.dataset.tries = String(tries + 1);
@@ -34,10 +36,25 @@
     const img = e.target;
     if (!(img instanceof HTMLImageElement) || !isCard(img.getAttribute('src'))) return;
     img.classList.add('img-ready'); img.classList.remove('img-failed', 'deck-image-missing');
+    img.style.background = '';
   }, true);
+
+  const proxy = src => (window.TCGProxyCard ? window.TCGProxyCard.forImage(src) : '');
+  // While a card picture loads, the stand-in card shows behind it (the picture covers it once it arrives).
+  function behind(img) {
+    const src = img.getAttribute('src');
+    if (!isCard(src) || (img.complete && img.naturalWidth) || img.style.backgroundImage) return;
+    const url = proxy(plain(src));
+    if (url) img.style.background = `url("${url}") center / contain no-repeat`;
+  }
+  new MutationObserver(records => records.forEach(r => r.addedNodes.forEach(node => {
+    if (!(node instanceof Element)) return;
+    if (node.tagName === 'IMG') behind(node); else node.querySelectorAll('img').forEach(behind);
+  }))).observe(document.documentElement, { childList: true, subtree: true });
 
   function load(img, base) {
     img.classList.remove('img-failed', 'deck-image-missing', 'img-ready');
+    const url = proxy(base); if (url) img.style.background = `url("${url}") center / contain no-repeat`;
     img.src = base + (base.includes('?') ? '&' : '?') + 'tcgretry=' + (++round); // a fresh request, not the failed one again
   }
 
