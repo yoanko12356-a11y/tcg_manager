@@ -462,3 +462,12 @@ body.deck-touch-dragging { -webkit-user-select: none; user-select: none; }
 .deck-card-dialog #deck-align-all:disabled { background: #f8fafc; border-color: #e2e8f0; color: #64748b; opacity: 1; }
 #deck-want-all:not([hidden]):not(:disabled) { border-color: #df4382; color: #b5215f; font-weight: 700; }
 #deck-want-all[hidden] { display: none; }
+/* 「カードを探す」側の長押し：上で＋1、下で−1、横で引っぱる */
+.deck-search-add.is-swipe-held { z-index: 4; }
+.deck-search-add .swipe-hint { position: absolute; inset: 4px 0 18%; z-index: 3; display: flex; flex-direction: column; justify-content: space-between; align-items: center; pointer-events: none; }
+.deck-search-add .swipe-hint span { padding: 2px 8px; border-radius: 999px; background: #1e293bdd; color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap; transition: background .15s, transform .15s; }
+.deck-search-add .swipe-hint .swipe-side { order: 1; background: #47556999; font-weight: 500; }
+.deck-search-add .swipe-hint .swipe-down { order: 2; }
+.deck-search-add .swipe-hint .is-off { background: #64748bdd; font-weight: 500; }
+.deck-search-add.is-swipe-up .swipe-up { background: #2563eb; transform: scale(1.12); }
+.deck-search-add.is-swipe-down .swipe-down:not(.is-off) { background: #dc2626; transform: scale(1.12); }

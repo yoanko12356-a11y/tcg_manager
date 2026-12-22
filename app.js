@@ -2956,6 +2956,9 @@ const drawerResults = document.getElementById('drawer-search-results');
   // スマホ：コレクションのカードを長押ししてから上下にスワイプすると1枚ずつ増減する。
   if (collectionGridEl) setupCollectionSwipe(collectionGridEl);
   // カード追加画面（引き出し）の検索結果も同じ操作で増減できる。0枚まで減らせる。
+  // ほしいもの一覧も同じ操作で、ほしい枚数を増減する。
+  const favoriteGridEl = document.getElementById('favorite-results-grid');
+  if (favoriteGridEl) setupCollectionSwipe(favoriteGridEl, { list: 'favorite' });
   const drawerGridEl = document.getElementById('drawer-search-results');
   if (drawerGridEl) setupCollectionSwipe(drawerGridEl, {
     allowZero: true,
@@ -3202,6 +3205,9 @@ if (favoriteViewEl) {
 // カード追加画面（引き出し）では0まで減らせる（間違えて足した分を戻せるように）。
 function setupCollectionSwipe(grid, options = {}) {
   const allowZero = Boolean(options.allowZero);
+  // options.list: 'favorite' changes the wanted list instead of the collection
+  const which = options.list === 'favorite' ? 'favorite' : 'collection';
+  const list = () => (which === 'favorite' ? userFavorite : userCollection);
   const HOLD_MS = 220, MOVE_TOLERANCE = 8, TRIGGER = 44;
   grid.classList.add('hold-swipe-grid');
   let g = null, suppressClick = false;
@@ -3224,7 +3230,7 @@ function setupCollectionSwipe(grid, options = {}) {
       if (!g) return;
       g.held = true;
       el.classList.add('is-swipe-held');
-      const n = Number(userCollection[g.name]) || 0;
+      const n = Number(list()[g.name]) || 0;
       const off = allowZero ? n <= 0 : n <= 1;
       const hint = document.createElement('div'); hint.className = 'swipe-hint'; hint.setAttribute('aria-hidden', 'true');
       hint.innerHTML = `<span class="swipe-up">▲ ＋1</span><span class="swipe-down${off ? ' is-off' : ''}">${off ? (allowZero ? '▼ 0枚' : '▼ 最後の1枚') : '▼ −1'}</span>`;
@@ -3254,7 +3260,7 @@ function setupCollectionSwipe(grid, options = {}) {
     if (!held) return;
     suppressClick = true; setTimeout(() => { suppressClick = false; }, 400);
     if (Math.abs(dy) < TRIGGER) return;
-    const n = Number(userCollection[name]) || 0;
+    const n = Number(list()[name]) || 0;
     const title = String(name).replace(/[(（][^()（）]*[)）]\s*$/, '').trim();
     if (dy > 0 && n <= (allowZero ? 0 : 1)) {
       if (!allowZero) showCollectionSwipeNote('最後の1枚はカード詳細から0にできます');
@@ -3263,8 +3269,9 @@ function setupCollectionSwipe(grid, options = {}) {
     }
     if (dy < 0 && n >= 999) return;
     const next = dy < 0 ? n + 1 : n - 1;
-    if (next > 0) userCollection[name] = next; else delete userCollection[name];
-    saveCollection();
+    if (next > 0) list()[name] = next; else delete list()[name];
+    if (which === 'favorite') saveFavorite(); else saveCollection();
+    document.dispatchEvent(new CustomEvent('tcg:lists-changed', { detail: { list: which, name } }));
     updateCountBadge(el, next);
     if (options.onChange) options.onChange(name, next);
     showCollectionSwipeNote(`${title}：${next}枚`);
