@@ -73,13 +73,6 @@
     return fill + `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#fff" stroke-width="${r * 0.15}"/>`
       + `<text x="${cx}" y="${cy + size * 0.36}" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="${size}" fill="#fff" stroke="#111827" stroke-width="${size * 0.06}" paint-order="stroke">${esc(cost)}</text>`;
   }
-  // ツインパクト: the top half in the creature's colours, the bottom half in the spell's.
-  function splitFrame(w, h, top, bottom, at) {
-    const grad = (id, cs) => `<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="0">${(cs.length === 1 ? [cs[0], cs[0]] : cs).map((c, i, a) => `<stop offset="${i / (a.length - 1)}" stop-color="${c}"/>`).join('')}</linearGradient>`;
-    return `<defs>${grad('g0', top)}${grad('g1', bottom)}<clipPath id="in"><rect x="14" y="14" width="${w - 28}" height="${h - 28}" rx="22"/></clipPath></defs>`
-      + `<rect width="${w}" height="${h}" rx="30" fill="#1b1b22"/>`
-      + `<g clip-path="url(#in)"><rect x="14" y="14" width="${w - 28}" height="${at - 14}" fill="url(#g0)"/><rect x="14" y="${at}" width="${w - 28}" height="${h - at - 14}" fill="url(#g1)"/></g>`;
-  }
   function frame(w, h, colors) {
     const stops = (colors.length === 1 ? [colors[0], colors[0]] : colors).map((c, i, a) => `<stop offset="${i / (a.length - 1)}" stop-color="${c}"/>`).join('');
     return `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0">${stops}</linearGradient></defs>`
@@ -140,7 +133,7 @@
       // Fields are landscape; a two-sided one shows its other side upside down in the lower half.
       const W2 = 908, H2 = 650;
       if (faces.length > 1 && faceIndex === 0) {
-        url = svgUrl(W2, H2, splitFrame(W2, H2, civColors(faces[0]), civColors(faces[1]), H2 / 2)
+        url = svgUrl(W2, H2, frame(W2, H2, allColors)
           + half(faces[0], names[0], 14, 14, W2 - 28, H2 / 2 - 14, { textShare: 0.42 })
           + `<g transform="rotate(180 ${W2 / 2} ${H2 * 0.75})">${half(faces[1], names[1], 14, H2 / 2, W2 - 28, H2 / 2 - 14, { textShare: 0.42 })}</g>`
           + `<line x1="34" y1="${H2 / 2}" x2="${W2 - 34}" y2="${H2 / 2}" stroke="#111827" stroke-width="4" stroke-opacity=".5"/>`);
@@ -150,7 +143,7 @@
       }
     } else if (twin && faceIndex === 0) {
       // ツインパクト: creature on top, spell below (its cost on the right), power at the bottom.
-      url = svgUrl(W, H, splitFrame(W, H, civColors(faces[0]), civColors(faces[1]), 470)
+      url = svgUrl(W, H, frame(W, H, allColors)
         + half(faces[0], names[0], 14, 14, W - 28, 452, { textShare: 0.3, maxShare: 0.55 })
         + half(faces[1], names[1], 14, 474, W - 28, H - 488, { costRight: true, textShare: 0.32, maxShare: 0.5, power: faces[0].power || '' })
       );
