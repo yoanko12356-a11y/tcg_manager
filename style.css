@@ -2598,6 +2598,6 @@ button.chat-quote { cursor: pointer; }
 .chat-picker-inforow .chat-picker-info { margin: 0; }
 .card-sort-select { flex: none; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font: inherit; font-size: 13px; color: #1f2937; }
 /* mana marks and other marks in card text (card-text.js) */
-.mana-mark { display: inline-flex; align-items: center; justify-content: center; width: 1.35em; height: 1.35em; margin: 0 .12em; border-radius: 50%; vertical-align: -.25em;
+.mana-mark { display: inline-flex; align-items: center; justify-content: center; width: 1.3em; height: 1.3em; margin: 0 .12em; border-radius: 50%; vertical-align: middle; position: relative; top: -.12em;
   color: #fff; font-weight: 800; font-size: .92em; line-height: 1; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #94a3b8; text-shadow: 0 0 2px #111827, 0 0 2px #111827; }
-.text-mark { display: inline-block; margin: 0 .15em; padding: 0 .4em; border-radius: 4px; background: #1f2937; color: #fff; font-size: .78em; font-weight: 700; line-height: 1.5; vertical-align: .05em; }
+.text-mark { display: inline-block; margin: 0 .15em; padding: 0 .4em; border-radius: 4px; background: #1f2937; color: #fff; font-size: .78em; font-weight: 700; line-height: 1.5; vertical-align: middle; position: relative; top: -.1em; }

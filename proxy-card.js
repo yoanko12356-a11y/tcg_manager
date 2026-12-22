@@ -46,7 +46,7 @@
     for (const u of line) {
       if (u.ch !== undefined) { if (!/[\uFE0E\uFE0F]/.test(u.ch) || run) { run += u.ch; runW += u.w; } continue; }
       flush();
-      const cy = y - size * 0.34, uw = u.w * size;
+      const cy = y - size * 0.4, uw = u.w * size;
       if (u.mana) {
         const r = size * 0.56, cx = at + uw / 2, cs = u.mana.colors;
         out += cs.length === 1 ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${cs[0]}"/>` : cs.map((c, i) => {
