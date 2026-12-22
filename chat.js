@@ -658,6 +658,12 @@
 
     const tray = el('div', 'chat-picker-tray');
     const info = el('p', 'chat-picker-info'); info.setAttribute('role', 'status');
+    // 並べ替え（デッキ作成の検索と同じ並び。選んだ並びはこの端末で覚えておく）
+    const SORT_KEY = 'tcg_picker_sort_v1';
+    let sortOrder = 'release-new';
+    try { sortOrder = localStorage.getItem(SORT_KEY) || sortOrder; } catch (e) { /* default */ }
+    const sortBox = el('div', 'chat-picker-sortrow');
+    if (window.TCGCardSort) sortBox.append(window.TCGCardSort.select(sortOrder, v => { sortOrder = v; try { localStorage.setItem(SORT_KEY, v); } catch (e) { /* not kept */ } limit = 60; update(); }));
     const grid = el('div', 'chat-picker-grid');
     const foot = el('div', 'chat-picker-foot');
     const done = btn('', 'chat-send', () => { dialog.close(); if (opts.onDone) opts.onDone(picked.slice(0, max)); });
@@ -701,6 +707,7 @@
       if (!active && !ownedOnly.checked) { info.textContent = `キーワードや文明で探して、カードを選んでください（最大${max}種類）。`; return; }
       let hits = allCards.filter(card => (!ownedOnly.checked || owned.has(card.name)) && matchesCardSearchFilters(card, f)).sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
       if (unique.checked && !ownedOnly.checked) hits = window.TCGVersions.unique(hits, allCards);
+      if (window.TCGCardSort) hits = window.TCGCardSort.sort(hits, sortOrder);
       const seen = new Set();
       hits = hits.filter(card => { const k = cardInfo(card).key; if (seen.has(k)) return false; seen.add(k); return true; });
       info.textContent = hits.length ? `${hits.length.toLocaleString()}件` : '一致するカードがありません。';
@@ -743,7 +750,8 @@
     query.addEventListener('input', request);
     const body = el('div', 'chat-picker-body');
     const holdNote = el('p', 'hold-note', '長押し：上で選ぶ・下で外す（タップで詳細）'); holdNote.hidden = !opts.holdPick;
-    body.append(queryRow, civs, ownedBox, options, holdNote, info, grid);
+    const infoRow = el('div', 'chat-picker-inforow'); infoRow.append(info, sortBox);
+    body.append(queryRow, civs, ownedBox, options, holdNote, infoRow, grid);
     dialog.append(head, tray, body, foot);
     update();
     dialog.showModal();

@@ -890,15 +890,32 @@
     };
     body.append(el('h4', '', '抜くカード（OUT）'), el('p', 'share-note', '抜いたほうがいいカードの枚数を選んでください。'));
     const outGrid = el('div', 'suggest-pick-grid');
-    [...counts].forEach(([key, n]) => {
-      const snap = snaps[key] || {}; const tile = el('div', 'suggest-pick');
-      const img = el('img'); img.alt = ''; img.loading = 'lazy'; if (snap.image_url) img.src = snap.image_url;
-      tapToOpen(img, { key, name: snap.name, code: snap.product_code, image: snap.image_url });
-      tile.append(img, el('span', 'suggest-name', C().shownTitle(snap)), stepper(() => outs.get(key)?.count || 0, v => {
-        if (v) outs.set(key, { key, count: v, name: snap.name, code: snap.product_code, image: snap.image_url }); else outs.delete(key);
-      }, n));
-      outGrid.append(tile);
-    });
+    // 並べ替え（デッキの中のカード）。並びはこの端末で覚えておく。
+    const OUT_SORT_KEY = 'tcg_suggest_out_sort_v1';
+    let outOrder = 'cost-asc';
+    try { outOrder = localStorage.getItem(OUT_SORT_KEY) || outOrder; } catch (e) { /* default */ }
+    const byId = new Map((typeof allCards !== 'undefined' ? allCards : []).map(c => [String(c.id), c]));
+    const outEntries = [...counts].map(([key, n]) => { const snap = snaps[key] || {}; return { key, n, snap, card: byId.get(String(snap.id)) || { ...snap, id: snap.id || 0 } }; });
+    function drawOut() {
+      outGrid.replaceChildren();
+      const order = window.TCGCardSort ? window.TCGCardSort.sort(outEntries.map(e => e.card), outOrder) : outEntries.map(e => e.card);
+      const rank = new Map(order.map((c, i) => [c, i]));
+      outEntries.slice().sort((x, y) => rank.get(x.card) - rank.get(y.card)).forEach(({ key, n }) => {
+        const snap = snaps[key] || {}; const tile = el('div', 'suggest-pick');
+        const img = el('img'); img.alt = ''; img.loading = 'lazy'; if (snap.image_url) img.src = snap.image_url;
+        tapToOpen(img, { key, name: snap.name, code: snap.product_code, image: snap.image_url });
+        tile.append(img, el('span', 'suggest-name', C().shownTitle(snap)), stepper(() => outs.get(key)?.count || 0, v => {
+          if (v) outs.set(key, { key, count: v, name: snap.name, code: snap.product_code, image: snap.image_url }); else outs.delete(key);
+        }, n));
+        outGrid.append(tile);
+      });
+    }
+    drawOut();
+    if (window.TCGCardSort) {
+      const row = el('div', 'suggest-sortrow'); row.append(el('span', 'share-note', `${counts.size}種類`), window.TCGCardSort.select(outOrder, v => {
+        outOrder = v; try { localStorage.setItem(OUT_SORT_KEY, v); } catch (e) { /* not kept */ } drawOut(); }));
+      body.append(row);
+    }
     body.append(outGrid);
     body.append(el('h4', '', '入れるカード（IN）'));
     // Phones: long press a card, slide up for one more, down for one fewer (tapping it opens the detail).
