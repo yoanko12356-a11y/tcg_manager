@@ -9,7 +9,7 @@ import sharp from 'sharp';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const OUT = path.resolve(import.meta.dirname, 'out');
-const PARALLEL = 4, THUMB_WIDTH = 350, THUMB_QUALITY = 70; // ~36KB a card on average: about 920MB in all (two GitHub Pages sites)
+const PARALLEL = Number(process.env.MIRROR_PARALLEL) || 4, THUMB_WIDTH = 350, THUMB_QUALITY = 70; // ~36KB a card on average: about 920MB in all (two GitHub Pages sites)
 const limitArg = process.argv.indexOf('--limit');
 const LIMIT = limitArg > 0 ? Number(process.argv[limitArg + 1]) : Infinity;
 const THUMB_ONLY = process.argv.includes('--thumb-only'); // keep only the list pictures (for GitHub Pages)
