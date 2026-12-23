@@ -1,5 +1,5 @@
 // Downloads every card picture listed in all_cards.json (plus the backs of double-sided cards: …b/…c/…d.jpg)
-// into ./out/full (as is) and ./out/thumb (300px wide WebP, for lists).
+// into ./out/full (as is) and ./out/thumb (350px wide WebP, for lists).
 // Gentle on the official site: a few at a time, with retries. Can be stopped and run again: done files are skipped.
 //   node download.mjs            (all)       node download.mjs --limit 50   (a quick test)
 import { readFile, mkdir, writeFile, access } from 'node:fs/promises';
@@ -8,7 +8,7 @@ import sharp from 'sharp';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const OUT = path.resolve(import.meta.dirname, 'out');
-const PARALLEL = 4, THUMB_WIDTH = 300;
+const PARALLEL = 4, THUMB_WIDTH = 350, THUMB_QUALITY = 60; // ~33KB a card on average: all of them fit in about 850MB
 const limitArg = process.argv.indexOf('--limit');
 const LIMIT = limitArg > 0 ? Number(process.argv[limitArg + 1]) : Infinity;
 
@@ -43,7 +43,7 @@ async function save(url) {
   const buf = await fetchImage(url);
   if (!buf) return false;
   await writeFile(full, buf);
-  await sharp(buf).resize({ width: THUMB_WIDTH, withoutEnlargement: true }).webp({ quality: 74 }).toFile(thumb);
+  await sharp(buf).resize({ width: THUMB_WIDTH, withoutEnlargement: true }).webp({ quality: THUMB_QUALITY, effort: 6 }).toFile(thumb);
   saved++;
   await sleep(150);
   return true;
