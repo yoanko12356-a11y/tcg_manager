@@ -124,6 +124,7 @@ async function loadCards() {
     });
     
     document.dispatchEvent(new Event('tcg:cards-loaded'));
+    warmSearchCache();
     renderRankings();
     renderSearchResults();
     if (typeof renderDrawerSearchResults === 'function') {
@@ -170,6 +171,22 @@ async function loadPrices() {
   } catch (error) {
     console.error('価格データの読み込みに失敗したよ:', error);
   }
+}
+
+// Prepares the normalized text of every card face a little at a time while the app is idle,
+// so that the first search after opening the app is as quick as the later ones.
+function warmSearchCache() {
+  let i = 0;
+  const idle = window.requestIdleCallback || (fn => setTimeout(() => fn({ timeRemaining: () => 8 }), 50));
+  const step = deadline => {
+    while (i < allCards.length && deadline.timeRemaining() > 2) {
+      for (const face of allCards[i++]._faces || []) {
+        if (!face._normFields) face._normFields = [face.card_type, face.race, face.text, face.civilizations].map(normalizeQuery);
+      }
+    }
+    if (i < allCards.length) idle(step);
+  };
+  idle(step);
 }
 
 function normalizeQuery(str) {
@@ -466,7 +483,8 @@ function matchesUnifiedSearch(card, keywords) {
 
   // 面ごとに判定するため、複数キーワードが別々の面で成立することはない。
   return (card._faces || buildCardFaces(card)).some(face => {
-    const faceFields = [face.card_type, face.race, face.text, face.civilizations].map(normalizeQuery);
+    // normalized once per face and kept (normalizing 24,000 cards on every key press made typing slow)
+    const faceFields = face._normFields || (face._normFields = [face.card_type, face.race, face.text, face.civilizations].map(normalizeQuery));
     return keywords.every(keyword => isCodeNumberKeyword(keyword) ? cardNumberMatches(card, keyword)
       : cardWideMatch(keyword) || faceFields.some(field => field.includes(keyword)));
   });
@@ -571,7 +589,8 @@ function matchesKeywordsByType(card, keywords, type = 'all') {
   }
   if (type === 'text' || type === 'race') {
     return (card._faces || buildCardFaces(card)).some(face => {
-      const field = normalizeQuery(type === 'text' ? face.text : face.race);
+      const key = type === 'text' ? '_textNorm' : '_raceNorm';
+      const field = face[key] ?? (face[key] = normalizeQuery(type === 'text' ? face.text : face.race));
       return keywords.every(kw => field.includes(kw));
     });
   }
@@ -806,11 +825,18 @@ document.addEventListener("DOMContentLoaded", () => {
   ['sub-search-input', 'power-min-input', 'power-max-input', 'cost-min-input', 'cost-max-input'].forEach(id => {
     const el = document.getElementById(id);
     if (el) {
-      el.addEventListener("input", () => {
-        switchView('search');
-        const searchInput = document.getElementById("search-input");
-        renderSearchResults(searchInput ? searchInput.value : "", true);
-      });
+      // 打つたびに全カードを探し直すと重いので、手が止まってから（日本語の変換中は確定してから）探す
+      let timer = null;
+      const run = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          switchView('search');
+          const searchInput = document.getElementById("search-input");
+          renderSearchResults(searchInput ? searchInput.value : "", true);
+        }, 220);
+      };
+      el.addEventListener("input", e => { if (!e.isComposing) run(); });
+      el.addEventListener("compositionend", run);
     }
   });
 });
@@ -1039,6 +1065,7 @@ function setupNavigationAndSearch() {
   if (searchInput) {
     let searchDebounceTimer = null;
     searchInput.addEventListener("input", (e) => {
+      if (e.isComposing) return; // 日本語の変換中は、確定してから探す
       const query = e.target.value;
       if (document.body.classList.contains('deck-mode') && window.TCGDeckUI?.isEditing()) {
         clearTimeout(searchDebounceTimer);

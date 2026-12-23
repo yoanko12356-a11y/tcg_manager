@@ -2601,3 +2601,6 @@ button.chat-quote { cursor: pointer; }
 .mana-mark { display: inline-flex; align-items: center; justify-content: center; width: 1.3em; height: 1.3em; margin: 0 .12em; border-radius: 50%; vertical-align: middle; position: relative; top: -.12em;
   color: #fff; font-weight: 800; font-size: .92em; line-height: 1; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #94a3b8; text-shadow: 0 0 2px #111827, 0 0 2px #111827; }
 .text-mark { display: inline-block; margin: 0 .15em; padding: 0 .4em; border-radius: 4px; background: #1f2937; color: #fff; font-size: .78em; font-weight: 700; line-height: 1.5; vertical-align: middle; position: relative; top: -.1em; }
+/* The header search box is gone: searching happens on the 検索 screen (its own box). The hidden input stays,
+   because the search code still reads the query from it. */
+.app-header .header-center { display: none !important; }
