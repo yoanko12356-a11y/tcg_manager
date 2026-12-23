@@ -193,7 +193,7 @@
   }
 
   function forImage(src) {
-    const hit = lookup(src);
+    const hit = lookup(window.TCGImageMirror ? window.TCGImageMirror.official(src) : src);
     return hit ? draw(hit.card, hit.face) : '';
   }
 

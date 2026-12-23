@@ -1,8 +1,9 @@
 /* Card pictures from our own copy (image-config.js) instead of the official site:
    lists use the small WebP copy (thumb/<name>.webp, spread over the THUMB sites), the card detail and zoom
-   use the full one (full/<name>) when a FULL site is set, otherwise the official picture.
+   use the full one (full/<name>) when a FULL site is set, otherwise the same small copy.
+   The official site is not asked for pictures at all once a copy is set.
    Every card picture put on the page – or given a new src – is pointed at the copy. If the copy fails,
-   that picture goes back to the official site (and image-retry.js takes over from there). */
+   image-retry.js shows the stand-in card (proxy-card.js) and tries the copy again. */
 (function () {
   'use strict';
   const trim = u => String(u || '').replace(/\/+$/, '');
@@ -19,14 +20,14 @@
   function mirrored(src, big) {
     const m = officialRe.exec(String(src || ''));
     if (!m) return '';
-    if (big) return FULL ? `${FULL}/full/${m[1]}` : '';
+    if (big && FULL) return `${FULL}/full/${m[1]}`;
     if (!THUMBS.length) return '';
     const thumb = m[1].replace(/\.\w+$/, '.webp');
     return `${THUMBS[shelfOf(thumb)]}/thumb/${thumb}`;
   }
   // The official address of a picture (from a copy's address; others are returned as they are).
   function official(src) {
-    const s = String(src || '');
+    const s = String(src || '').replace(/[?#].*$/, '');
     if (!isMirror(s)) return s;
     const m = /\/(?:full|thumb)\/([^/?#]+)$/.exec(s);
     if (!m) return s;
@@ -58,14 +59,8 @@
       });
     })).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
 
-    // A copy that is missing or broken: use the official picture for this one.
-    document.addEventListener('error', e => {
-      const img = e.target;
-      if (!(img instanceof HTMLImageElement) || !isMirror(img.getAttribute('src'))) return;
-      e.stopImmediatePropagation();
-      img.dataset.mirrorFailed = '1';
-      img.src = official(img.getAttribute('src'));
-    }, true);
+    // A copy that is missing or broken: image-retry.js shows the stand-in card and asks the copy again
+    // (the official site is not used at all).
   }
 
   window.TCGImageMirror = { enabled: !!BASE, mirrored, official, isMirror, extOf, shelfOf };

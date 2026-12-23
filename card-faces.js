@@ -9,6 +9,7 @@
   const LETTERS = ['a', 'b', 'c', 'd'];
 
   function probe(src) {
+    src = (window.TCGImageMirror && window.TCGImageMirror.mirrored(src, false)) || src; // our copy, when there is one
     if (!probes.has(src)) {
       probes.set(src, new Promise(resolve => {
         const img = new Image();
