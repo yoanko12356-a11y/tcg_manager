@@ -2,6 +2,7 @@
 // into ./out/full (as is) and ./out/thumb (350px wide WebP, for lists).
 // Gentle on the official site: a few at a time, with retries. Can be stopped and run again: done files are skipped.
 //   node download.mjs            (all)       node download.mjs --limit 50   (a quick test)
+//   node download.mjs --thumb-only           (list pictures only, for GitHub Pages)
 import { readFile, mkdir, writeFile, access } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -11,6 +12,7 @@ const OUT = path.resolve(import.meta.dirname, 'out');
 const PARALLEL = 4, THUMB_WIDTH = 350, THUMB_QUALITY = 60; // ~33KB a card on average: all of them fit in about 850MB
 const limitArg = process.argv.indexOf('--limit');
 const LIMIT = limitArg > 0 ? Number(process.argv[limitArg + 1]) : Infinity;
+const THUMB_ONLY = process.argv.includes('--thumb-only'); // keep only the list pictures (for GitHub Pages)
 
 const cards = JSON.parse(await readFile(path.join(ROOT, 'all_cards.json'), 'utf8'));
 const urls = [...new Set(cards.map(c => c.image_url).filter(Boolean))].slice(0, LIMIT);
@@ -39,10 +41,10 @@ async function fetchImage(url) {
 async function save(url) {
   const file = url.split('/').pop();
   const full = path.join(OUT, 'full', file), thumb = path.join(OUT, 'thumb', file.replace(/\.\w+$/, '.webp'));
-  if (await exists(full) && await exists(thumb)) return true;
+  if (await exists(thumb) && (THUMB_ONLY || await exists(full))) return true;
   const buf = await fetchImage(url);
   if (!buf) return false;
-  await writeFile(full, buf);
+  if (!THUMB_ONLY) await writeFile(full, buf);
   await sharp(buf).resize({ width: THUMB_WIDTH, withoutEnlargement: true }).webp({ quality: THUMB_QUALITY, effort: 6 }).toFile(thumb);
   saved++;
   await sleep(150);

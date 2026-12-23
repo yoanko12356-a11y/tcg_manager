@@ -1,19 +1,28 @@
 /* Card pictures from our own copy (image-config.js) instead of the official site:
-   lists use the small WebP copy (thumb/<name>.webp), the card detail and zoom use the full one (full/<name>).
+   lists use the small WebP copy (thumb/<name>.webp, spread over the THUMB sites), the card detail and zoom
+   use the full one (full/<name>) when a FULL site is set, otherwise the official picture.
    Every card picture put on the page – or given a new src – is pointed at the copy. If the copy fails,
    that picture goes back to the official site (and image-retry.js takes over from there). */
 (function () {
   'use strict';
-  const BASE = String(window.TCG_IMAGE_BASE || '').replace(/\/+$/, '');
+  const trim = u => String(u || '').replace(/\/+$/, '');
+  const THUMBS = (window.TCG_IMAGE_THUMB_BASES || (window.TCG_IMAGE_BASE ? [window.TCG_IMAGE_BASE] : [])).map(trim).filter(Boolean);
+  const FULL = trim(window.TCG_IMAGE_FULL_BASE || window.TCG_IMAGE_BASE || '');
+  const BASE = THUMBS.length || FULL ? 'on' : '';
+  // Which of the thumb sites holds a file: the same rule as tools/mirror-images/split.mjs.
+  function shelfOf(name) { let h = 0; for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0; return h % THUMBS.length; }
   const OFFICIAL = 'https://dm.takaratomy.co.jp/wp-content/card/cardimage/';
   const BIG = '#modal-card-img, #deck-dialog-image, #zoomed-card-img';
   const officialRe = /^https:\/\/dm\.takaratomy\.co\.jp\/wp-content\/card\/cardimage\/([^/?#]+)$/;
-  const isMirror = src => !!BASE && String(src || '').startsWith(BASE + '/');
+  const isMirror = src => [...THUMBS, FULL].some(b => b && String(src || '').startsWith(b + '/'));
 
   function mirrored(src, big) {
     const m = officialRe.exec(String(src || ''));
     if (!m) return '';
-    return big ? `${BASE}/full/${m[1]}` : `${BASE}/thumb/${m[1].replace(/\.\w+$/, '.webp')}`;
+    if (big) return FULL ? `${FULL}/full/${m[1]}` : '';
+    if (!THUMBS.length) return '';
+    const thumb = m[1].replace(/\.\w+$/, '.webp');
+    return `${THUMBS[shelfOf(thumb)]}/thumb/${thumb}`;
   }
   // The official address of a picture (from a copy's address; others are returned as they are).
   function official(src) {
@@ -59,5 +68,5 @@
     }, true);
   }
 
-  window.TCGImageMirror = { enabled: !!BASE, mirrored, official, isMirror, extOf };
+  window.TCGImageMirror = { enabled: !!BASE, mirrored, official, isMirror, extOf, shelfOf };
 })();
