@@ -2604,3 +2604,10 @@ button.chat-quote { cursor: pointer; }
 /* The header search box is gone: searching happens on the 検索 screen (its own box). The hidden input stays,
    because the search code still reads the query from it. */
 .app-header .header-center { display: none !important; }
+
+/* キーワード能力：触ると説明（keywords.js） */
+.kw-term { text-decoration: underline dotted #64748b; text-underline-offset: 3px; cursor: help; border-radius: 3px; -webkit-tap-highlight-color: transparent; }
+.kw-term:hover, .kw-term.is-open { background: #dbeafe; color: #1e3a8a; }
+.kw-term:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+.kw-pop { position: fixed; z-index: 6000; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; background: #1e293b; color: #f8fafc; font-size: 13px; line-height: 1.55; box-shadow: 0 10px 28px rgba(15, 23, 42, .35); white-space: normal; }
+.kw-pop b { display: block; margin-bottom: 3px; font-size: 13px; color: #93c5fd; }

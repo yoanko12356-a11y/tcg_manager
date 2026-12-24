@@ -12,8 +12,8 @@
   <meta name="theme-color" content="#666666">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="TCG Manager">
-  <link rel="stylesheet" href="style.css?v=202612232025">
-  <link rel="stylesheet" href="deck.css?v=202612232025">
+  <link rel="stylesheet" href="style.css?v=202612250210">
+  <link rel="stylesheet" href="deck.css?v=202612250210">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js"></script>
 </head>
 <body class="home-mode">
@@ -777,7 +777,7 @@
             <button id="deck-to-collection" class="deck-stats-toggle" type="button" title="デッキのカードを、今の所持枚数にそのまま足します">コレクションに登録</button>
             <button id="deck-unowned-toggle" class="deck-stats-toggle" type="button" aria-pressed="false" title="オンにすると、持っていないカードを薄いグレーで表示し、追加したときに足りない枚数をほしいものに入れます。オフなら区別しません">未所持カードモード</button><button id="deck-want-all" class="deck-stats-toggle" type="button" hidden></button>
             <span id="deck-share-bar" class="deck-share-bar"></span>
-            <label class="deck-sort-label">並び替え：<select id="deck-sort"><option value="cost-asc">コスト順・低→高</option><option value="cost-desc">コスト順・高→低</option><option value="manual">追加順</option></select></label>
+            <label class="deck-sort-label">並び替え：<select id="deck-sort"><option value="cost-asc">コスト順・低→高</option><option value="cost-desc">コスト順・高→低</option><option value="manual">自由（ドラッグで並べ替え）</option></select></label>
           </div>
           <section id="deck-stats" class="deck-stats" aria-label="デッキ分析"></section>
           <section id="deck-notes" class="deck-notes" aria-label="コンセプトと採用理由">
@@ -788,7 +788,7 @@
             </div>
           </section>
           <p id="deck-rule-warning" class="deck-rule-note" hidden></p>
-          <p class="hold-note deck-hold-note">長押し：上下で枚数を増減</p>
+          <p class="hold-note deck-hold-note">長押し：上下で枚数を増減、横にずらすと移動</p>
           <div id="deck-copies" class="deck-copies" aria-label="デッキのカード一覧"></div>
           <section id="deck-search-shelf" class="deck-search-shelf" aria-label="カード検索">
             <button id="deck-search-shelf-toggle" class="deck-candidates-toggle" type="button" aria-expanded="false" aria-controls="deck-search-shelf-body">カード検索<span class="deck-shelf-hint">長押し：上下で出し入れ</span><span class="deck-candidates-caret" aria-hidden="true"></span></button>
@@ -837,34 +837,36 @@
     <div id="account-body"></div>
   </dialog>
 
-  <script src="supabase-config.js?v=202612232025"></script>
-  <script src="cloud.js?v=202612232025"></script>
-  <script src="card-faces.js?v=202612232025"></script>
-  <script src="lists-core.js?v=202612232025"></script>
-  <script src="image-config.js?v=202612232025"></script>
-  <script src="image-mirror.js?v=202612232025"></script>
-  <script src="image-retry.js?v=202612232025"></script>
-  <script src="card-text.js?v=202612232025"></script>
-  <script src="proxy-card.js?v=202612232025"></script>
-  <script src="hold-swipe.js?v=202612232025"></script>
-  <script src="card-sort.js?v=202612232025"></script>
-  <script src="keep-images.js?v=202612232025"></script>
-  <script src="mentions.js?v=202612232025"></script>
-  <script src="versions.js?v=202612232025"></script>
-  <script src="endless.js?v=202612232025"></script>
-  <script src="app.js?v=202612232025"></script>
-  <script src="deck-core.js?v=202612232025"></script>
-  <script src="sync-core.js?v=202612232025"></script>
-  <script src="sync.js?v=202612232025"></script>
-  <script src="deck.js?v=202612232025"></script>
-  <script src="home.js?v=202612232025"></script>
-  <script src="scanner.js?v=202612232025"></script>
-  <script src="chat.js?v=202612232025"></script>
-  <script src="groups.js?v=202612232025"></script>
-  <script src="friends.js?v=202612232025"></script>
-  <script src="deck-share.js?v=202612232025"></script>
-  <script src="push.js?v=202612232025"></script>
-  <script src="icons.js?v=202612232025"></script>
-  <script src="account.js?v=202612232025"></script>
+  <script src="supabase-config.js?v=202612250210"></script>
+  <script src="cloud.js?v=202612250210"></script>
+  <script src="card-faces.js?v=202612250210"></script>
+  <script src="lists-core.js?v=202612250210"></script>
+  <script src="image-config.js?v=202612250210"></script>
+  <script src="image-mirror.js?v=202612250210"></script>
+  <script src="image-retry.js?v=202612250210"></script>
+  <script src="keywords.js?v=202612250210"></script>
+  <script src="card-text.js?v=202612250210"></script>
+  <script src="proxy-card.js?v=202612250210"></script>
+  <script src="hold-swipe.js?v=202612250210"></script>
+  <script src="card-sort.js?v=202612250210"></script>
+  <script src="keep-images.js?v=202612250210"></script>
+  <script src="mentions.js?v=202612250210"></script>
+  <script src="versions.js?v=202612250210"></script>
+  <script src="endless.js?v=202612250210"></script>
+  <script src="app.js?v=202612250210"></script>
+  <script src="deck-core.js?v=202612250210"></script>
+  <script src="sync-core.js?v=202612250210"></script>
+  <script src="sync.js?v=202612250210"></script>
+  <script src="deck.js?v=202612250210"></script>
+  <script src="home.js?v=202612250210"></script>
+  <script src="scanner.js?v=202612250210"></script>
+  <script src="chat.js?v=202612250210"></script>
+  <script src="groups.js?v=202612250210"></script>
+  <script src="friends.js?v=202612250210"></script>
+  <script src="deck-share.js?v=202612250210"></script>
+  <script src="push.js?v=202612250210"></script>
+  <script src="icons.js?v=202612250210"></script>
+  <script src="account.js?v=202612250210"></script>
+  <script src="back-nav.js?v=202612250210"></script>
 </body>
 </html>

@@ -225,9 +225,11 @@ body.deck-mode .header-right { margin-left: auto; }
 .deck-stat + .deck-stat { border-left: 1px solid #e2e8f0; padding-left: 18px; }
 .deck-stat-label { font-weight: 700; color: #334155; white-space: nowrap; }
 .deck-stat-sub { white-space: nowrap; color: #475569; font-variant-numeric: tabular-nums; }
-.deck-curve { display: grid; grid-template-columns: repeat(11, 16px); gap: 2px; align-items: end; height: 40px; }
+.deck-curve { display: grid; grid-template-columns: repeat(11, 16px); gap: 2px; align-items: end; height: 52px; }
 .deck-curve-col { display: flex; flex-direction: column; align-items: center; height: 100%; cursor: default; }
-.deck-curve-track { flex: 1; width: 100%; display: flex; align-items: flex-end; }
+.deck-curve-track { flex: 1; width: 100%; display: flex; align-items: flex-end; position: relative; }
+.deck-curve-n { position: absolute; left: 0; right: 0; text-align: center; font-size: 10px; line-height: 12px; font-weight: 700; color: #1e293b; font-variant-numeric: tabular-nums; pointer-events: none; }
+.deck-curve-n.is-in { color: #fff; }
 .deck-curve-bar { display: block; width: 100%; background: #3f87a6; border-radius: 4px 4px 0 0; }
 .deck-curve-col:hover .deck-curve-bar { background: #2b6a85; }
 .deck-curve-x { font-size: 10px; line-height: 12px; color: #64748b; font-variant-numeric: tabular-nums; }
@@ -419,6 +421,13 @@ body.deck-touch-dragging { -webkit-user-select: none; user-select: none; }
 .deck-copy .swipe-hint span { padding: 2px 8px; border-radius: 999px; background: #1e293bdd; color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap; transition: background .15s, transform .15s; }
 .deck-copy.is-swipe-up .swipe-up { background: #2563eb; transform: scale(1.12); }
 .deck-copy.is-swipe-down .swipe-down { background: #dc2626; transform: scale(1.12); }
+.deck-copy .swipe-hint .swipe-side { font-size: 10px; font-weight: 500; background: #47556999; }
+/* ドラッグで並べ替え：差し込む位置に青い線 */
+.deck-copy { position: relative; }
+.deck-copy.is-drop-before::before, .deck-copy.is-drop-after::after { content: ''; position: absolute; top: 2%; bottom: 2%; width: 4px; border-radius: 2px; background: #2563eb; z-index: 5; pointer-events: none; }
+.deck-copy.is-drop-before::before { left: -7px; }
+.deck-copy.is-drop-after::after { right: -7px; }
+.deck-copy.is-reorder-source { opacity: .35; }
 
 /* ===== 検索結果の並べ替え ===== */
 .deck-search-meta { align-items: center; }

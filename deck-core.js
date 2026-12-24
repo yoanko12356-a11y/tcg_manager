@@ -155,14 +155,37 @@
     while (count(deck, key) > quantity) remove(deck, deck.cards.findLast(c => c.cardKey === key).id);
     while (count(deck, key) < quantity) add(deck, card);
   }
+  // Copies of the same card (same name, any printing) always sit together. Within a cost the cards
+  // keep the order they were added in (or were dragged to), and 自由 (manual) uses that order alone.
   function orderedCopies(deck) {
-    const order = new Map(deck.layout.order.map((v, i) => [v, i]));
+    const order = new Map(deck.layout.order.map((v, i) => [v, i])), LAST = 1e9;
+    const rank = c => order.get(c.id) ?? LAST, name = c => title(deck.cardSnapshots[c.cardKey] || {}) || c.cardKey;
+    const first = new Map();
+    for (const c of deck.cards) { const n = name(c), r = rank(c); if (!first.has(n) || r < first.get(n)) first.set(n, r); }
     return deck.cards.slice().sort((a, b) => {
-      if (deck.sort === 'manual') return (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity);
+      const group = first.get(name(a)) - first.get(name(b)) || (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0);
+      if (deck.sort === 'manual') return group || rank(a) - rank(b);
       const ca = cost(deck.cardSnapshots[a.cardKey]), cb = cost(deck.cardSnapshots[b.cardKey]);
       const delta = ca === cb ? 0 : (ca - cb) * (deck.sort === 'cost-desc' ? -1 : 1);
-      return delta || (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity);
+      return delta || group || rank(a) - rank(b);
     });
+  }
+  // Drag to reorder: the card (all its copies) moves before or after another card, and the deck
+  // switches to 自由 so the order stays as placed. The order starts from what is shown now.
+  function moveCard(deck, key, targetKey, after = false) {
+    const snap = k => deck.cardSnapshots[k] || {}, name = k => title(snap(k)) || k;
+    const from = name(key), to = name(targetKey);
+    const ids = orderedCopies(deck), byId = new Map(deck.cards.map(c => [c.id, c]));
+    if (from === to || !ids.some(c => name(c.cardKey) === to)) return false;
+    const zoneA = zoneOf(deck, key), zoneB = zoneOf(deck, targetKey);
+    if (zoneA !== zoneB) return false;
+    const moving = ids.filter(c => name(c.cardKey) === from), rest = ids.filter(c => name(c.cardKey) !== from);
+    const hits = rest.map((c, i) => (name(c.cardKey) === to ? i : -1)).filter(i => i >= 0);
+    const at = after ? hits[hits.length - 1] + 1 : hits[0];
+    rest.splice(at, 0, ...moving);
+    deck.layout.order = rest.map(c => c.id).filter(id => byId.has(id));
+    deck.sort = 'manual';
+    return true;
   }
   // Heroes (主役) are optional and may be several. Older saves only have coverCardKey,
   // so heroCardKeys is derived from it until the deck is edited; coverCardKey always mirrors
@@ -302,5 +325,5 @@
     return parts.join('、');
   }
 
-  return { STORAGE_KEY, id, cardKey, title, cost, snapshot, create, clone, count, add, faceOf, setFace, shownTitle, switchVersion, remove, setQuantity, orderedCopies, heroes, isHero, toggleHero, ZONES, zoneOfTypes, setTypeLookup, zoneOf, zoneCopies, zones, setLimits, addProblem, deckSize, saveProblem, ruleIssues, CONCEPT_MAX, NOTE_MAX, concept, setConcept, heroNote, setHeroNote, status, cover, validate, read, write, merge, changes, describeChange };
+  return { STORAGE_KEY, id, cardKey, title, cost, snapshot, create, clone, count, add, faceOf, setFace, shownTitle, switchVersion, remove, setQuantity, orderedCopies, moveCard, heroes, isHero, toggleHero, ZONES, zoneOfTypes, setTypeLookup, zoneOf, zoneCopies, zones, setLimits, addProblem, deckSize, saveProblem, ruleIssues, CONCEPT_MAX, NOTE_MAX, concept, setConcept, heroNote, setHeroNote, status, cover, validate, read, write, merge, changes, describeChange };
 });

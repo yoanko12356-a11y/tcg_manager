@@ -49,7 +49,7 @@
   function fill(el, text) {
     el.replaceChildren();
     for (const t of tokens(text)) {
-      if (t.type === 'text') { el.append(document.createTextNode(t.value)); continue; }
+      if (t.type === 'text') { if (window.TCGKeywords) window.TCGKeywords.appendText(el, t.value); else el.append(document.createTextNode(t.value)); continue; }
       const span = document.createElement('span');
       if (t.type === 'mana') {
         span.className = 'mana-mark'; span.textContent = t.cost;

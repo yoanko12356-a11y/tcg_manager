@@ -419,7 +419,7 @@
     });
   }
   function clearDrag() {
-    activeDrag = null;
+    activeDrag = null; markReorder(null);
     $('deck-copies').classList.remove('is-drag-over');
     $('deck-catalog').classList.remove('is-remove-over');
   }
@@ -437,11 +437,13 @@
   // デッキのカード（スマホ）：長押しするとカードの上下に ▲＋1 / ▼−1 が出る。上で1枚増やし、下で1枚減らす（0で外れる）。
   // すぐに指を動かした時は普通のスクロール。カードを探す側も同じ操作（hold-swipe.js）。
   function setupDeckSwipe(grid) {
-    const HOLD_MS = 220, MOVE_TOLERANCE = 8, TRIGGER = 44;
+    const HOLD_MS = 220, MOVE_TOLERANCE = 8, TRIGGER = 44, REORDER = 22;
     let g = null, suppressClick = false;
     const reset = () => {
       if (!g) return;
       clearTimeout(g.timer);
+      if (g.ghost) { g.ghost.remove(); document.body.classList.remove('deck-touch-dragging'); markReorder(null); }
+      g.el.classList.remove('is-reorder-source');
       g.el.classList.remove('is-swipe-held', 'is-swipe-up', 'is-swipe-down'); g.el.style.transform = '';
       g.el.querySelector('.swipe-hint')?.remove();
       g = null;
@@ -455,7 +457,7 @@
         if (!g) return;
         g.held = true; tile.classList.add('is-swipe-held');
         const n = C.count(draft, g.key), hint = el('div', 'swipe-hint'); hint.setAttribute('aria-hidden', 'true');
-        hint.append(el('span', 'swipe-up', '▲ ＋1'), el('span', 'swipe-down', n <= 1 ? '▼ 外す' : '▼ −1'));
+        hint.append(el('span', 'swipe-up', '▲ ＋1'), el('span', 'swipe-side', '◀ 移動 ▶'), el('span', 'swipe-down', n <= 1 ? '▼ 外す' : '▼ −1'));
         tile.append(hint); navigator.vibrate?.(15);
       }, HOLD_MS);
     }, { passive: true });
@@ -463,16 +465,36 @@
       if (!g) return;
       const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
       if (!g.held) { if (Math.abs(dx) > MOVE_TOLERANCE || Math.abs(dy) > MOVE_TOLERANCE) reset(); return; }
-      e.preventDefault(); g.dy = dy;
+      e.preventDefault();
+      // sliding sideways (before reaching ±1) picks the card up to move it
+      if (!g.ghost && Math.abs(dx) > REORDER && Math.abs(dx) > Math.abs(dy) * 1.2 && Math.abs(dy) < TRIGGER) {
+        g.el.classList.remove('is-swipe-up', 'is-swipe-down'); g.el.style.transform = ''; g.el.querySelector('.swipe-hint')?.remove();
+        g.el.classList.add('is-reorder-source');
+        const img = g.el.querySelector('img'); g.ghost = img ? img.cloneNode(false) : el('span', '', '');
+        g.ghost.className = 'deck-touch-ghost'; document.body.append(g.ghost); document.body.classList.add('deck-touch-dragging');
+        navigator.vibrate?.(10);
+      }
+      if (g.ghost) {
+        g.ghost.style.transform = `translate(${t.clientX - 34}px, ${t.clientY - 48}px)`;
+        const under = document.elementFromPoint(t.clientX, t.clientY)?.closest('.deck-copy');
+        g.target = under && under !== g.el && grid.contains(under) ? under : null;
+        g.after = g.target ? dropSide(g.target, t.clientX) : false;
+        markReorder(g.target, g.after);
+        const edge = t.clientY < 90 ? -10 : t.clientY > window.innerHeight - 140 ? 10 : 0;
+        if (edge) window.scrollBy(0, edge);
+        return;
+      }
+      g.dy = dy;
       const lim = TRIGGER + 16;
       g.el.style.transform = `translateY(${Math.max(-lim, Math.min(dy, lim))}px)`;
       g.el.classList.toggle('is-swipe-up', dy <= -TRIGGER); g.el.classList.toggle('is-swipe-down', dy >= TRIGGER);
     }, { passive: false });
     grid.addEventListener('touchend', () => {
       if (!g) return;
-      const { held, dy, key } = g; reset();
+      const { held, dy, key, ghost, target, after } = g; reset();
       if (!held) return;
       suppressClick = true; setTimeout(() => { suppressClick = false; }, 400);
+      if (ghost) { if (target) reorder(key, target, after); return; }
       if (Math.abs(dy) >= TRIGGER) stepCard(key, dy < 0 ? 1 : -1);
     });
     grid.addEventListener('touchcancel', reset);
@@ -581,6 +603,19 @@
     if (!added) return '';
     try { stores.favorite.save(); emit('tcg:lists-changed', { list: 'favorite', name: card.name }); return `足りない${added}枚をほしいものに入れました。`; }
     catch (e) { if (before == null) delete stores.favorite.map[card.name]; else stores.favorite.map[card.name] = before; return 'ほしいものには保存できませんでした。'; }
+  }
+  // Drag to reorder (mouse: drag onto another card; finger: long press, then slide sideways).
+  function markReorder(tile, after) {
+    document.querySelectorAll('.deck-copy.is-drop-before, .deck-copy.is-drop-after').forEach(t => t.classList.remove('is-drop-before', 'is-drop-after'));
+    if (tile) tile.classList.add(after ? 'is-drop-after' : 'is-drop-before');
+  }
+  function dropSide(tile, x) { const r = tile.getBoundingClientRect(); return x > r.left + r.width / 2; }
+  function reorder(key, tile, after) {
+    markReorder(null);
+    if (!draft || !tile || !key) return;
+    if (!C.moveCard(draft, key, tile.dataset.cardKey, after)) return;
+    $('deck-sort').value = draft.sort; renderEditor();
+    feedback(deckTitle(key) + 'を移動しました（並び替え：自由）。');
   }
   function removeFromDeck(data) {
     const copy = data?.kind === 'deck' ? draft?.cards.find(c => c.id === data.copyId) : null;
@@ -828,8 +863,12 @@
     bars.setAttribute('aria-label', 'コスト分布：' + buckets.map((n, i) => `${i === 10 ? '10以上' : i}コスト${n}枚`).join('、'));
     buckets.forEach((n, i) => {
       const col = el('div', 'deck-curve-col'); col.title = `${i === 10 ? '10以上' : i}コスト：${n}枚`;
-      const bar = el('span', 'deck-curve-bar'); bar.setAttribute('style', `height:${n ? Math.max(8, n / max * 100) : 0}%`);
+      const h = n ? Math.max(8, n / max * 100) : 0;
+      const bar = el('span', 'deck-curve-bar'); bar.setAttribute('style', `height:${h}%`);
       const track = el('span', 'deck-curve-track'); track.append(bar);
+      // the count is written on the bar (top end); a short bar gets it just above instead
+      if (n) { const num = el('span', 'deck-curve-n' + (h >= 55 ? ' is-in' : ''), String(n)); num.setAttribute('aria-hidden', 'true');
+        num.setAttribute('style', h >= 55 ? `bottom:calc(${h}% - 12px)` : `bottom:${h}%`); track.append(num); }
       col.append(track, el('span', 'deck-curve-x', i === 10 ? '10+' : String(i)));
       bars.append(col);
     });
@@ -1047,11 +1086,21 @@
     });
     grid.addEventListener('dragover', e => {
       if (activeDrag?.kind === 'catalog') { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; grid.classList.add('is-drag-over'); }
+      if (activeDrag?.kind === 'deck') {
+        const tile = e.target?.closest?.('.deck-copy'), src = draft?.cards.find(c => c.id === activeDrag.copyId);
+        if (!tile || !src || tile.dataset.cardKey === src.cardKey) { markReorder(null); return; }
+        e.preventDefault(); e.dataTransfer.dropEffect = 'move'; markReorder(tile, dropSide(tile, e.clientX));
+      }
     });
     grid.addEventListener('dragleave', e => { if (!grid.contains(e.relatedTarget)) grid.classList.remove('is-drag-over'); });
     grid.addEventListener('drop', e => {
       e.preventDefault(); e.stopPropagation();
       const data = dragData(e);
+      if (data?.kind === 'deck') {
+        const tile = e.target?.closest?.('.deck-copy'), src = draft?.cards.find(c => c.id === data.copyId);
+        clearDrag(); if (tile && src) reorder(src.cardKey, tile, dropSide(tile, e.clientX)); else markReorder(null);
+        return;
+      }
       clearDrag(); addToDeck(data);
     });
     catalogPane.addEventListener('dragover', e => {
