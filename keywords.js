@@ -6,10 +6,13 @@
   'use strict';
   // name → description. "N" in a description is replaced by the number written after the name.
   const LIST = {
+    // ルールの言葉（テキスト中の「召喚」を触った時）
+    '召喚': 'クリーチャーをマナのコストを支払って（または効果で「召喚」して）バトルゾーンに出すこと。「召喚した時」の効果が働き、召喚を止めるカードの影響も受ける。効果で「バトルゾーンに出す」のは召喚ではない。',
+    '召喚酔い': 'クリーチャーは出たターンには攻撃できない、というルール。スピードアタッカーなどを持っていれば攻撃できる。',
     // 攻撃・ブロック
     'ブロッカー': '相手のクリーチャーが攻撃してきた時、このクリーチャーをタップすれば、その攻撃をかわりに受けられる（ブロック）。',
     'スピードアタッカー': 'バトルゾーンに出たターンから攻撃できる（召喚酔いしない）。',
-    'マッハファイター': '出たターンでも、相手のクリーチャー（タップ・アンタップどちらでも）を攻撃できる。',
+    'マッハファイター': '出たターンの間だけ、相手のクリーチャーを攻撃できる（タップ・アンタップどちらでも）。プレイヤーへの攻撃はできない。',
     'スレイヤー': 'このクリーチャーがバトルする時、バトルの後で相手のクリーチャーを破壊する（勝っても負けても）。',
     'ゴッドスレイヤー': 'ゴッドとバトルする時、バトルの後でそのゴッドを破壊する。',
     'ガードマン': '自分の他のクリーチャーが攻撃される時、このクリーチャーをタップして、かわりに攻撃を受けてもよい。',
@@ -221,7 +224,7 @@
   function terms(text) { return TERMS.filter(([re]) => re.test(text)).map(t => t[1]); }
   function explain(kw, n) {
     const d = LIST[kw]; if (!d) return '';
-    return d.replace(/N/g, n || '（書かれた数）');
+    return d.replace(/(?<![A-Za-z])N(?![A-Za-z])/g, n || '（書かれた数）'); // N is the number; NEO and the like stay
   }
   // popover
   let pop = null, owner = null, openedAt = 0;
@@ -234,7 +237,7 @@
     const head = document.createElement('b'); head.textContent = node.textContent.trim();
     const text = explain(kw, n), body = document.createElement('span'); body.textContent = text;
     pop.append(head, body);
-    const notes = terms(text);
+    const notes = /^召喚/.test(kw) ? [] : terms(text);
     if (notes.length) { const foot = document.createElement('small'); foot.className = 'kw-pop-notes'; notes.forEach(t => { const line = document.createElement('span'); line.textContent = t; foot.append(line); }); pop.append(foot); }
     const host = node.closest('dialog[open]') || document.body; host.append(pop);
     owner = node; node.classList.add('is-open'); openedAt = Date.now();
