@@ -217,11 +217,8 @@
     return out;
   }
   // Words that decide how a card comes in. Shown under the description when it uses them.
-  const TERMS = [
-    [/召喚/, '召喚：クリーチャーを手札などから「使う」こと。召喚した時の効果が働き、召喚を止めるカードの影響も受ける。'],
-    [/バトルゾーンに出|出してもよい|出せる/, 'バトルゾーンに出す：効果でクリーチャーを置くこと。召喚ではないので「召喚した時」の効果は働かない（「出た時」の効果は働く）。']
-  ];
-  function terms(text) { return TERMS.filter(([re]) => re.test(text)).map(t => t[1]); }
+  // Only where it matters: a card put in by an effect is not summoned.
+  function terms(text) { return /召喚ではない/.test(text) ? ['召喚ではないので「召喚した時」の効果は働かない（「出た時」の効果は働く）。'] : []; }
   function explain(kw, n) {
     const d = LIST[kw]; if (!d) return '';
     return d.replace(/(?<![A-Za-z])N(?![A-Za-z])/g, n || '（書かれた数）'); // N is the number; NEO and the like stay
