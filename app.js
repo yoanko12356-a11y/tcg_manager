@@ -94,6 +94,17 @@ async function loadCards() {
     const rawCards = await response.json();
     const readingMap = (readingData && readingData.readings) || {};
     const faceNameMap = (faceNameData && faceNameData.names) || {};
+    // Some printings of twinpact cards list only the first face's civilization (e.g. promos).
+    // Take it from another printing of the same card that lists every face.
+    {
+      const base = n => String(n || '').replace(/[(（].*$/, '').trim(), filled = cv => (cv || []).filter(f => f && f.length).length;
+      const best = new Map();
+      for (const c of rawCards) { const b = base(c.name), cur = best.get(b); if (!cur || filled(c.civilizations) > filled(cur)) best.set(b, c.civilizations); }
+      for (let i = 0; i < rawCards.length; i++) {
+        const c = rawCards[i], cv = c.civilizations || [], b = best.get(base(c.name));
+        if (b && filled(b) > filled(cv)) rawCards[i] = { ...c, civilizations: b };
+      }
+    }
     
     // ★事前に各カードに正規化済みプロパティ（インデックス）を付与して高速化する！
     // 効果を選ぶ「▶」はiPhoneなどで絵文字（▶️）になってしまうので、文字の形（▶︎）で出るようにする
