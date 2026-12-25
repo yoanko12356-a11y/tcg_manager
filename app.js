@@ -1834,6 +1834,26 @@ function saveFavorite() {
 let userFavorite = JSON.parse(localStorage.getItem('tcg_favorite')) || {};
 
 // 描き直しても、読み込み済みのカード画像は使い回す（keep-images.js）
+// Same cost: cards of the same civilization sit together (光 水 闇 火 自然, then multicolour, then ゼロ),
+// and the same card stays next to itself. Used by the collection and the wanted list.
+const CIV_ORDER = ['光', '水', '闇', '火', '自然'];
+function civGroupKey(card) {
+  if (card._civKey) return card._civKey;
+  const set = new Set();
+  const raw = card.civilizations;
+  (Array.isArray(raw) ? raw.flat(2) : String(raw || '').split(/[\/、,・]/)).forEach(c => { c = String(c).trim(); if (CIV_ORDER.includes(c)) set.add(c); });
+  const idx = [...set].map(c => CIV_ORDER.indexOf(c)).sort((x, y) => x - y);
+  const key = !idx.length ? [99] : idx.length === 1 ? [idx[0]] : [10 + idx.length, ...idx];
+  Object.defineProperty(card, '_civKey', { value: key, enumerable: false });
+  return key;
+}
+function compareByCivThenCard(a, b) {
+  const ka = civGroupKey(a), kb = civGroupKey(b);
+  for (let i = 0; i < Math.max(ka.length, kb.length); i++) { const d = (ka[i] ?? -1) - (kb[i] ?? -1); if (d) return d; }
+  const na = String(a.name || '').replace(/\(.*\)$/, ''), nb = String(b.name || '').replace(/\(.*\)$/, '');
+  if (na !== nb) return na < nb ? -1 : 1;
+  return (Number(b.id) || 0) - (Number(a.id) || 0);
+}
 function renderFavoriteCards() {
   const back = window.TCGKeepImages?.(document.getElementById('favorite-results-grid'));
   drawFavoriteCards();
@@ -1865,9 +1885,9 @@ function drawFavoriteCards() {
   } else if (sortOrder === 'release-old') {
     displayCards.sort((a, b) => (a.id !== undefined ? Number(a.id) : 0) - (b.id !== undefined ? Number(b.id) : 0));
   } else if (sortOrder === 'cost-desc') {
-    displayCards.sort((a, b) => (parseInt(b.cost, 10) || -1) - (parseInt(a.cost, 10) || -1));
+    displayCards.sort((a, b) => (parseInt(b.cost, 10) || -1) - (parseInt(a.cost, 10) || -1) || compareByCivThenCard(a, b));
   } else if (sortOrder === 'cost-asc') {
-    displayCards.sort((a, b) => (parseInt(a.cost, 10) || 999) - (parseInt(b.cost, 10) || 999));
+    displayCards.sort((a, b) => (parseInt(a.cost, 10) || 999) - (parseInt(b.cost, 10) || 999) || compareByCivThenCard(a, b));
   }
 
   if (displayCards.length === 0) {
@@ -2289,9 +2309,9 @@ function drawCollectionCards() {
   } else if (sortOrder === 'release-old') {
     displayCards.sort((a, b) => (a.id !== undefined ? Number(a.id) : 0) - (b.id !== undefined ? Number(b.id) : 0));
   } else if (sortOrder === 'cost-desc') {
-    displayCards.sort((a, b) => (parseInt(b.cost, 10) || -1) - (parseInt(a.cost, 10) || -1));
+    displayCards.sort((a, b) => (parseInt(b.cost, 10) || -1) - (parseInt(a.cost, 10) || -1) || compareByCivThenCard(a, b));
   } else if (sortOrder === 'cost-asc') {
-    displayCards.sort((a, b) => (parseInt(a.cost, 10) || 999) - (parseInt(b.cost, 10) || 999));
+    displayCards.sort((a, b) => (parseInt(a.cost, 10) || 999) - (parseInt(b.cost, 10) || 999) || compareByCivThenCard(a, b));
   } else if (sortOrder === 'added-new' || sortOrder === 'added-old') {
     const rank = collectionAddedRank(), dir = sortOrder === 'added-new' ? -1 : 1;
     displayCards.sort((a, b) => dir * (rank(a) - rank(b)));
