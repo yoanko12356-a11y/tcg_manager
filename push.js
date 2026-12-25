@@ -34,7 +34,19 @@
       }
     } catch (e) { /* ignore */ }
   }
-  window.TCGBadge = { set: setBadge, clearRead };
+  // A shared deck was opened: its notifications (build suggestions, shares: ?deck=CODE) go too.
+  async function clearDeck(code) {
+    if (!code) return;
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (!reg || !reg.getNotifications) return;
+      for (const n of await reg.getNotifications()) {
+        const m = String(n.data?.url || '').match(/[?&]deck=([^&#]+)/);
+        if (m && decodeURIComponent(m[1]) === code) n.close();
+      }
+    } catch (e) { /* ignore */ }
+  }
+  window.TCGBadge = { set: setBadge, clearRead, clearDeck };
 
   function storedOn() { try { return localStorage.getItem(ENABLED_KEY) === '1'; } catch (e) { return false; } }
   function setStoredOn(on) { try { if (on) localStorage.setItem(ENABLED_KEY, '1'); else localStorage.removeItem(ENABLED_KEY); } catch (e) { /* ignore */ } }

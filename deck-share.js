@@ -608,6 +608,7 @@
     const canDecide = row.role === 'owner' || row.role === 'editor';
     const open = items.filter(s => s.status === 'open'), decided = items.filter(s => s.status !== 'open');
     UI().setSuggestionCount?.(open.length, true);
+    window.TCGBadge?.clearDeck?.(row.code); // the suggestions are on screen: their notifications go
     if (!items.length) list.replaceChildren(el('p', 'share-note', 'みんなからの構築提案がここに届きます。'));
     if (items.length) list.replaceChildren();
     open.forEach(s => list.append(suggestionNode(s, canDecide)));
@@ -759,6 +760,7 @@
     if (params.has('deck')) { params.delete('deck'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash); }
   }
   async function openView(code) {
+    window.TCGBadge?.clearDeck?.(code); // seen: its notifications go (Android's icon dot too)
     const box = overlay(); box.hidden = false; box.replaceChildren(el('p', 'deck-view-loading', '読み込み中…'));
     document.body.classList.add('deck-view-open');
     let row;
