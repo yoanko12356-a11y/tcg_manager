@@ -15,7 +15,7 @@
 
   let me = null;                      // signed-in user id
   let chat = null;                    // the open chat (one at a time)
-  let unread = {}, unreadListeners = [], watcher = null, watcherClient = null;
+  let unread = {}, unreadListeners = [], watcher = null, watcherClient = null, unreadKnown = false;
   let latest = {}; // group id -> newest message, for the previews on the home screen
 
   // ---------- helpers ----------
@@ -791,6 +791,7 @@
       dot.textContent = total > 99 ? '99+' : String(total);
     });
     window.TCGBadge?.set(total);
+    if (unreadKnown) window.TCGBadge?.clearRead?.(unread); // read chats: their notifications go too
     unreadListeners.forEach(fn => { try { fn(); } catch (e) { /* ignore */ } });
     document.dispatchEvent(new CustomEvent('tcg:unread'));
   }
@@ -804,6 +805,7 @@
       (data || []).forEach(r => { unread[r.group_id] = Number(r.unread) || 0; });
       refreshLatest();
       if (chat && chat.root && chat.root.isConnected && nearBottom() && document.visibilityState !== 'hidden') unread[chat.gid] = 0;
+      unreadKnown = true;
       emitUnread();
     } catch (e) { /* chat tables may not exist yet; badges just stay hidden */ }
   }

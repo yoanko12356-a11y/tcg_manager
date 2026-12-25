@@ -22,7 +22,19 @@
     } catch (e) { /* ignore */ }
     try { if (n) await navigator.setAppBadge?.(n); else await navigator.clearAppBadge?.(); } catch (e) { /* not supported */ }
   }
-  window.TCGBadge = { set: setBadge };
+  // Android has no number badge: the icon shows a dot while a notification is left in the shade.
+  // So when a chat has been read in the app, its notifications are closed too (they open ?group=ID).
+  async function clearRead(unread) {
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (!reg || !reg.getNotifications) return;
+      for (const n of await reg.getNotifications()) {
+        const m = String(n.data?.url || '').match(/[?&]group=([^&#]+)/);
+        if (m && !(Number(unread[decodeURIComponent(m[1])]) > 0)) n.close();
+      }
+    } catch (e) { /* ignore */ }
+  }
+  window.TCGBadge = { set: setBadge, clearRead };
 
   function storedOn() { try { return localStorage.getItem(ENABLED_KEY) === '1'; } catch (e) { return false; } }
   function setStoredOn(on) { try { if (on) localStorage.setItem(ENABLED_KEY, '1'); else localStorage.removeItem(ENABLED_KEY); } catch (e) { /* ignore */ } }
