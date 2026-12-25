@@ -790,6 +790,7 @@
       if (!dot) { dot = el('span', 'nav-unread'); b.append(dot); }
       dot.textContent = total > 99 ? '99+' : String(total);
     });
+    window.TCGBadge?.set(total);
     unreadListeners.forEach(fn => { try { fn(); } catch (e) { /* ignore */ } });
     document.dispatchEvent(new CustomEvent('tcg:unread'));
   }

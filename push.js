@@ -11,6 +11,18 @@
   const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
   const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   let user = null, busy = false;
+  // App icon badge = unread count (chat.js calls this). Also kept for the service worker, which adds
+  // one for each notification that arrives while the app is closed.
+  let lastBadge = -1;
+  async function setBadge(n) {
+    n = Math.max(0, Number(n) || 0);
+    if (n === lastBadge) return; lastBadge = n;
+    try {
+      if ('caches' in window) await (await caches.open('tcg-badge')).put(new Request(new URL('__badge', location.href).href), new Response(String(n)));
+    } catch (e) { /* ignore */ }
+    try { if (n) await navigator.setAppBadge?.(n); else await navigator.clearAppBadge?.(); } catch (e) { /* not supported */ }
+  }
+  window.TCGBadge = { set: setBadge };
 
   function storedOn() { try { return localStorage.getItem(ENABLED_KEY) === '1'; } catch (e) { return false; } }
   function setStoredOn(on) { try { if (on) localStorage.setItem(ENABLED_KEY, '1'); else localStorage.removeItem(ENABLED_KEY); } catch (e) { /* ignore */ } }
